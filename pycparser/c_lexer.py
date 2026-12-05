@@ -193,6 +193,18 @@ class CLexer:
             tok = self._make_token("STRING_LITERAL", m.group(), pos)
             self._pos = m.end()
             return tok
+        if char not in _regex_first_chars:
+            # No master-regex alternative can start here, so the longest fixed
+            # literal (the first match in the sorted bucket) is the token.
+            for entry in _fixed_tokens_by_first.get(char, ()):
+                if text.startswith(entry.literal, pos):
+                    tok = self._make_token(entry.tok_type, entry.literal, pos)
+                    self._pos = pos + len(entry.literal)
+                    return tok
+            self._error(f"Illegal character {char!r}", pos)
+            self._pos += 1
+            return None
+
         # We pick the longest match between:
         # - the master regex (identifiers, literals, error patterns, etc.)
         # - fixed operator/punctuator literals from the bucket for text[pos]
@@ -207,7 +219,7 @@ class CLexer:
         # token that should take precedence.
         best = None
 
-        if char in _regex_first_chars and (m := _regex_master.match(text, pos)):
+        if m := _regex_master.match(text, pos):
             tok_type = m.lastgroup
             # All master-regex alternatives are named; lastgroup shouldn't be None.
             assert tok_type is not None
