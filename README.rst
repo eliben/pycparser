@@ -152,6 +152,12 @@ that most realistic C code samples would require running the C preprocessor
 before passing the code to **pycparser**; see the previous sections for more
 details.
 
+Run it now, within your browser:
+
+.. image:: https://env.now/badges/run-now.svg
+   :target: https://env.now/bash+python/gh/eliben/pycparser?entrypoint=examples/cdecl.py
+   :alt: Run now on env.now
+
 For example, to parse C23 source with a preprocessor that supports ``-std=c23``::
 
     from pycparser import CParser, parse_file
