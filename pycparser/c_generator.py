@@ -6,6 +6,7 @@
 # Eli Bendersky [https://eli.thegreenplace.net/]
 # License: BSD
 # ------------------------------------------------------------------------------
+import re
 from collections.abc import Callable
 from typing import ClassVar
 
@@ -314,7 +315,7 @@ class CGenerator:
         return False
 
     def _coalesce_defined_types(
-        self, nodes: list[c_ast.Node]
+        self, nodes: list[c_ast.Node], block_scope: bool = False
     ) -> list[c_ast.Node | list[c_ast.Node]]:
         """Group consecutive declarators that share one type definition.
 
@@ -331,8 +332,16 @@ class CGenerator:
             node = nodes[index]
             defined = self._defined_type(node)
             if defined is None:
-                grouped.append(node)
-                index += 1
+                end, hides = (
+                    self._same_specifier_run(nodes, index)
+                    if block_scope
+                    else (index + 1, False)
+                )
+                if hides:
+                    grouped.append(list(nodes[index:end]))
+                else:
+                    grouped.extend(nodes[index:end])
+                index = end
                 continue
             end = index + 1
             while end < len(nodes) and self._same_decl_specs(node, nodes[end]):
@@ -345,6 +354,81 @@ class CGenerator:
                 grouped.append(list(nodes[index:end]))
             index = end
         return grouped
+
+    def _same_specifier_run(
+        self, nodes: list[c_ast.Node], index: int
+    ) -> tuple[int, bool]:
+        """Find later declarators that repeat the specifiers of ``nodes[index]``.
+
+        Returns the end of that run and whether it must stay one declaration:
+        in block scope, ``T T, U;`` gives U the type T, but ``T T; T U;`` is
+        invalid because T names the variable by the time the second
+        declaration starts. The same holds for ``typeof(T) T, U;`` and
+        ``alignas(T) int T, U;``.
+        """
+        node = nodes[index]
+        spec = self._specifier_key(node)
+        if spec is None:
+            return index + 1, False
+        key, names = spec
+        end = index + 1
+        while end < len(nodes) and self._same_decl_specs(node, nodes[end]):
+            other = self._specifier_key(nodes[end])
+            if other is None or other[0] != key:
+                break
+            end += 1
+        if end == index + 1:
+            return end, False
+        for decl in nodes[index : end - 1]:
+            if isinstance(decl, c_ast.Decl) and decl.name in names:
+                return end, True
+        return end, False
+
+    def _specifier_key(
+        self, n: c_ast.Node
+    ) -> tuple[tuple[str, int | None, int | None, int | None], set[str]] | None:
+        """Return what identifies the specifiers of a block-scope Decl, and the
+        names whose redeclaration requires keeping its declarators together.
+
+        A plain typedef name compares by text: when a declarator hides it, a
+        later separate declaration using it would be invalid, so merging such
+        declarations is safe. Specifiers that contain expressions,
+        like typeof(x) or alignas(x), stay valid after x is redeclared, so
+        they only compare equal within one declaration, whose declarators
+        share these nodes. Struct, union and enum specifiers return None:
+        definitions are grouped by _defined_type.
+        """
+        if not isinstance(n, c_ast.Decl):
+            return None
+        typ = n.type
+        while isinstance(typ, (c_ast.PtrDecl, c_ast.ArrayDecl, c_ast.FuncDecl)):
+            typ = typ.type
+        if not isinstance(typ, c_ast.TypeDecl):
+            return None
+        base = typ.type
+        while isinstance(base, c_ast.AttributedType):
+            base = base.type
+        if isinstance(base, (c_ast.Struct, c_ast.Union, c_ast.Enum)):
+            return None
+        type_text = self.visit(typ.type)
+        if isinstance(base, c_ast.IdentifierType):
+            type_id = None
+            names = set(base.names)
+        else:
+            type_id = id(base)
+            names = set(re.findall(r"[A-Za-z_$][\w$]*", self.visit(base)))
+        align_id = None
+        align = ""
+        if n.align:
+            align_id = id(n.align)
+            align = " ".join(self.visit(a) for a in n.align)
+            names.update(re.findall(r"[A-Za-z_$][\w$]*", align))
+        # Attribute arguments can mention names too; like alignas, they only
+        # match within one declaration, whose declarators share the list.
+        attributes_id = id(n.attributes) if n.attributes else None
+        attributes = self._generate_attributes(n.attributes) if n.attributes else ""
+        key = (f"{attributes}\0{align}\0{type_text}", type_id, align_id, attributes_id)
+        return key, names
 
     def _visit_decl_group(self, nodes: list[c_ast.Node]) -> str:
         """Emit a group as one declaration, with the body on the first name.
@@ -588,7 +672,7 @@ class CGenerator:
         if name in ("struct", "union"):
             assert isinstance(n, (c_ast.Struct, c_ast.Union))
             members = n.decls
-            body_function = self._generate_body
+            body_function = self._generate_member_body
         else:
             assert name == "enum"
             assert isinstance(n, c_ast.Enum)
@@ -612,7 +696,12 @@ class CGenerator:
             s += self._make_indent() + "}"
         return s
 
-    def _generate_body(self, nodes: list[c_ast.Node], add_indent: bool = False) -> str:
+    def _generate_body(
+        self,
+        nodes: list[c_ast.Node],
+        add_indent: bool = False,
+        block_scope: bool = True,
+    ) -> str:
         """Emit statements or members, grouping shared type definitions.
 
         Callers handle braces and indentation levels; _generate_stmt supplies the
@@ -622,12 +711,16 @@ class CGenerator:
         if add_indent:
             indent += "  "
         parts: list[str] = []
-        for item in self._coalesce_defined_types(nodes):
+        for item in self._coalesce_defined_types(nodes, block_scope):
             if isinstance(item, list):
                 parts.append(indent + self._visit_decl_group(item) + ";\n")
             else:
                 parts.append(self._generate_stmt(item, add_indent=add_indent))
         return "".join(parts)
+
+    def _generate_member_body(self, members: list[c_ast.Node]) -> str:
+        # Member names do not hide typedef names, so no extra grouping.
+        return self._generate_body(members, block_scope=False)
 
     def _generate_enum_body(
         self, members: list[c_ast.Enumerator | c_ast.Pragma]
