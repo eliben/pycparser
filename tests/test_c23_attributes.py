@@ -135,6 +135,25 @@ class TestAttributeParser(unittest.TestCase):
         self.assertEqual(decl.type.type.type.names, ["int"])
         self.assertEqual(decl.quals, ["const"])
 
+    def test_atomic_specifier_declarator_attributes(self):
+        ast = self.parser.parse(
+            "_Atomic(int) x [[vendor::name]], y [[vendor::second]];"
+            "_Atomic(int *) p [[vendor::ptr]];"
+            "_Atomic(_Atomic(int)) n [[vendor::nested]];"
+            "_Atomic(int [[vendor::type]]) b [[vendor::both]];"
+        )
+        first, second, pointer, nested, both = ast.ext
+        self.assertEqual(first.type.attributes[0].attributes[0].name, "name")
+        self.assertEqual(second.type.attributes[0].attributes[0].name, "second")
+        self.assertEqual(pointer.type.type.attributes[0].attributes[0].name, "ptr")
+        self.assertEqual(nested.type.attributes[0].attributes[0].name, "nested")
+        self.assertEqual(both.type.attributes[0].attributes[0].name, "both")
+        self.assertIsInstance(both.type.type, c_ast.AttributedType)
+        self.assertEqual(both.type.type.attributes[0].attributes[0].name, "type")
+        generated = c_generator.CGenerator().visit(ast)
+        self.assertIn("_Atomic int x [[vendor::name]]", generated)
+        self.assertIn("int * _Atomic p [[vendor::ptr]]", generated)
+
     def test_pointer_and_array_attributes(self):
         ast = self.parser.parse(
             "int * [[vendor::ptr]] const p [[vendor::id]]; int a[2] [[vendor::outer]][3] [[vendor::inner]];"

@@ -197,5 +197,14 @@ def _fix_atomic_specifiers_once(
     typ.quals = parent.quals + typ.quals
     if "_Atomic" not in typ.quals:
         typ.quals.append("_Atomic")
+    # The wrapper TypeDecl also holds the attributes that follow the
+    # declarator's name. Move them onto the TypeDecl that takes the name over,
+    # so they are not dropped along with the wrapper.
+    if parent.attributes:
+        named: Any = typ
+        while not isinstance(named, c_ast.TypeDecl) and hasattr(named, "type"):
+            named = named.type
+        if isinstance(named, c_ast.TypeDecl):
+            named.attributes = parent.attributes + named.attributes
     cast(Any, grandparent).type = typ
     return decl, True
