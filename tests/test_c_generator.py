@@ -115,6 +115,67 @@ class TestCtoC(unittest.TestCase):
         # separate. Joining them is not required for the types to match.
         self.assertEqual(self._run_c_to_c("int b, a;"), "int b;\nint a;\n")
 
+    def test_declarator_hiding_its_typedef_name(self):
+        # Once "T T" declares a variable named T, a separate "T W;" would use
+        # that variable as a type. The declarators must stay in one declaration.
+        src = "typedef int T; void f(void) { T T, W; }"
+        generated = self._assert_ctoc_correct(src)
+        self.assertIn("  T T, W;\n", generated)
+        generated = self._assert_ctoc_correct(
+            "typedef int T; void f(void) { static const T a, T, *b, c[2]; T = 1; }"
+        )
+        self.assertIn("  static const T a, T, *b, c[2];\n", generated)
+        # A declarator that hides T last needs no grouping.
+        generated = self._assert_ctoc_correct("typedef int T; void f(void) { T a, T; }")
+        self.assertIn("  T a;\n  T T;\n", generated)
+
+    def test_declarator_hiding_its_typedef_name_c23(self):
+        parser = c_parser.CParser(dialect="c23")
+
+        def generate(src):
+            ast = parser.parse(src)
+            generated = c_generator.CGenerator().visit(ast)
+            self.assertTrue(compare_asts(ast, parser.parse(generated)), generated)
+            return generated
+
+        # Specifiers that only mention T must also stay shared.
+        generated = generate(
+            "typedef int T; void f(void) { typeof(T) T[2], W; }"
+            "void g(void) { T [[vendor::a]] T, U; }"
+        )
+        self.assertIn("  typeof(T) T[2], W;\n", generated)
+        self.assertIn("  T [[vendor::a]] T, U;\n", generated)
+        generated = generate("typedef int T; void f(void) { alignas(T) int T, W; }")
+        self.assertIn("  _Alignas(T) int T, W;\n", generated)
+        # typeof(x) x[2], y gives y the outer x's type; separate declarations
+        # that look alike must not be merged.
+        generated = generate(
+            "double x; void f(void) { typeof(x) x[2], y; typeof(x) z; }"
+        )
+        self.assertIn("  typeof(x) x[2], y;\n  typeof(x) z;\n", generated)
+        # Even when line markers give them the same coordinates.
+        generated = generate(
+            "double x; void f(void) {\n#line 3\ntypeof(x) x[2];\n"
+            "#line 3\ntypeof(x) y;\n}"
+        )
+        self.assertIn("  typeof(x) x[2];\n  typeof(x) y;\n", generated)
+        # Names in attribute arguments do not force a merge either.
+        generated = generate(
+            "char x[32]; void f(void) { [[gnu::aligned(sizeof(x))]] int x;"
+            " [[gnu::aligned(sizeof(x))]] int y; }"
+        )
+        self.assertIn("  [[gnu::aligned(sizeof(x))]] int y;\n", generated)
+        # Separate declarations with different attributes are not merged.
+        generated = generate(
+            "typedef int T; void f(void) { [[deprecated]] T a; T T, W; }"
+        )
+        self.assertIn("  [[deprecated]] T a;\n  T T, W;\n", generated)
+        # Member names do not hide typedefs; members stay separate.
+        generated = generate(
+            "typedef int T; struct S { T T; [[deprecated]] T W; T X; };"
+        )
+        self.assertIn("  T T;\n  [[deprecated]] T W;\n  T X;\n", generated)
+
     def test_multi_declarator_type_definition_is_emitted_once(self):
         # One definition must be emitted once. Repeating it gives the later
         # declarator a different type, or redefines a tag.
