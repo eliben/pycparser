@@ -197,5 +197,13 @@ def _fix_atomic_specifiers_once(
     typ.quals = parent.quals + typ.quals
     if "_Atomic" not in typ.quals:
         typ.quals.append("_Atomic")
+    # Attributes after the declarator's identifier live on the wrapper
+    # TypeDecl; move them to the TypeDecl that will carry the name, so
+    # _Atomic(int) x [[deprecated]] keeps its attribute.
+    if parent.attributes:
+        inner: Any = typ
+        while not isinstance(inner, c_ast.TypeDecl):
+            inner = inner.type
+        inner.attributes = inner.attributes + parent.attributes
     cast(Any, grandparent).type = typ
     return decl, True

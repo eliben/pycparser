@@ -146,6 +146,25 @@ class TestAttributeParser(unittest.TestCase):
         self.assertEqual(array.type.attributes[0].attributes[0].name, "outer")
         self.assertEqual(array.type.type.attributes[0].attributes[0].name, "inner")
 
+    def test_atomic_specifier_declarator_attributes(self):
+        # _Atomic(T) replaces the declarator's TypeDecl; its attributes must
+        # move to the TypeDecl that ends up carrying the name.
+        ast = self.parser.parse(
+            "_Atomic(int) x [[vendor::x]]; _Atomic(int) *p [[vendor::p]]; "
+            "_Atomic(int *) q [[vendor::q]]; struct S { _Atomic(int) m [[vendor::m]]; };"
+        )
+        x, p, q, s = ast.ext
+        self.assertEqual(x.type.declname, "x")
+        self.assertEqual(x.type.quals, ["_Atomic"])
+        self.assertEqual(x.type.attributes[0].attributes[0].name, "x")
+        self.assertEqual(p.type.type.declname, "p")
+        self.assertEqual(p.type.type.attributes[0].attributes[0].name, "p")
+        self.assertEqual(q.type.quals, ["_Atomic"])
+        self.assertEqual(q.type.type.declname, "q")
+        self.assertEqual(q.type.type.attributes[0].attributes[0].name, "q")
+        member = s.type.decls[0]
+        self.assertEqual(member.type.attributes[0].attributes[0].name, "m")
+
     def test_function_and_parameter_attributes(self):
         func = self.parser.parse(
             "[[nodiscard]] int f([[maybe_unused]] int x, [[vendor::arg]] int) [[unsequenced]] { return x; }"
@@ -329,6 +348,19 @@ class TestAttributeGeneration(unittest.TestCase):
             generated,
         )
         self.assertIn("[[maybe_unused]] auto count [[vendor::name]] = 1;", generated)
+
+    def test_atomic_specifier_declarator_attributes(self):
+        generated = self.round_trip("""
+            _Atomic(int) x [[vendor::x]];
+            const _Atomic(int) *p [[vendor::p]], y [[vendor::y]];
+            typedef _Atomic(int) A [[vendor::typedef]];
+            void f(_Atomic(int) arg [[maybe_unused]]);
+        """)
+        self.assertIn("_Atomic int x [[vendor::x]];", generated)
+        self.assertIn("const _Atomic int *p [[vendor::p]];", generated)
+        self.assertIn("const _Atomic int y [[vendor::y]];", generated)
+        self.assertIn("typedef _Atomic int A [[vendor::typedef]];", generated)
+        self.assertIn("void f(_Atomic int arg [[maybe_unused]]);", generated)
 
     def test_tag_and_member_attributes(self):
         generated = self.round_trip("""
