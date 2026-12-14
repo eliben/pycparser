@@ -154,6 +154,20 @@ class TestCParser_fundamentals(TestCParser_base):
         self.assert_coord(tree.ext[1], 2, 5)
         self.assertEqual(self.parse(" \t\f\v").ext, [])
 
+    def test_crlf_line_endings(self):
+        tree = self.parse(
+            'int a;\r\n#line 7 "included.h"\r\n#pragma once\r\nint b;\r\n  int c;\r\n',
+            filename="main.c",
+        )
+        a, pragma, b, c = tree.ext
+        self.assertEqual([a.name, b.name, c.name], ["a", "b", "c"])
+        self.assertIsInstance(pragma, Pragma)
+        self.assertEqual(pragma.string, "once")
+        self.assert_coord(a, 1, 5, "main.c")
+        self.assert_coord(pragma, 7, 9, "included.h")
+        self.assert_coord(b, 8, 5, "included.h")
+        self.assert_coord(c, 9, 7, "included.h")
+
     def test_empty_toplevel_decl(self):
         code = "int foo;;"
         t = self.parse(code)

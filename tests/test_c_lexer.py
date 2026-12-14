@@ -72,6 +72,24 @@ class TestCLexerNoErrors(unittest.TestCase):
             ],
         )
 
+    def test_crlf_line_endings(self):
+        for source in (
+            "int a;\n\n  int b;\n",
+            "\n \t\n",
+            'const char *s = "\\r\\n";\n',
+            '#line 7 "a.c"\nint a;\n#line 20\nint b;\n',
+            '# 7 "a.c" 1 3\nint a;\n',
+            '#line 7 "ends-in-quote\\""\nint a;\n',
+            "#pragma once\nint a;\n#pragma\nint b;\n",
+            "# pragma pack(1) \t\n#pragma \t\nint a;\n",
+        ):
+            with self.subTest(source=source):
+                self.clex.input(source, filename="initial.c")
+                expected = token_list(self.clex)
+                self.clex.input(source.replace("\n", "\r\n"), filename="initial.c")
+                # Compare values, filenames, and coordinates as well as types.
+                self.assertEqual(token_list(self.clex), expected)
+
     def test_typedef_names_are_identifiers(self):
         self.assertTokensTypes(
             "typedef int T; T value;",

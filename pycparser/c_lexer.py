@@ -121,7 +121,7 @@ class CLexer:
 
         while self._pos < n:
             match text[self._pos]:
-                case " " | "\t" | "\f" | "\v":
+                case " " | "\t" | "\f" | "\v" | "\r":
                     self._pos += 1
                 case "\n":
                     self._lineno += 1
@@ -394,7 +394,7 @@ class CLexer:
 
         def skip_ws() -> None:
             nonlocal pos
-            while pos < line_len and line[pos] in " \t":
+            while pos < line_len and line[pos] in " \t\r":
                 pos += 1
 
         skip_ws()
@@ -501,8 +501,10 @@ class CLexer:
         start = pos
         while pos < n and text[pos] != "\n":
             pos += 1
-        if pos > start:
-            toks.append(self._make_token("PPPRAGMASTR", text[start:pos], start))
+        # A CRLF terminator is not part of the pragma's payload.
+        end = pos - 1 if pos > start and text[pos - 1] == "\r" else pos
+        if end > start:
+            toks.append(self._make_token("PPPRAGMASTR", text[start:end], start))
         if pos < n and text[pos] == "\n":
             self._lineno += 1
             pos += 1
