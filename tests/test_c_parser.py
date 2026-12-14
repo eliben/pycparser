@@ -6513,6 +6513,61 @@ class TestCParser_typenames(TestCParser_base):
         s2_ast = self.parse(s2)
         self.assertIsInstance(s2_ast.ext[1].body.block_items[0], FuncCall)
 
+    def test_typedef_shadowed_in_later_initializer(self):
+        ast = self.parse(
+            """
+            typedef char T;
+            void f(void) {
+                int x, T, u = (T) + 1;
+            }
+            """
+        )
+        # T is already a variable here, so (T) + 1 is addition, not a cast.
+        self.assertEqual(
+            expand_init(ast.ext[1].body.block_items[2].init),
+            ["BinaryOp", ["ID", "T"], "+", ["Constant", "int", "1"]],
+        )
+
+    def test_typedef_shadowed_in_own_initializer(self):
+        ast = self.parse(
+            """
+            typedef char T;
+            void f(void) {
+                T T = sizeof(T);
+            }
+            """
+        )
+        # The new variable is in scope before its initializer is parsed.
+        self.assertEqual(
+            expand_init(ast.ext[1].body.block_items[0].init),
+            ["UnaryOp", "sizeof", ["ID", "T"]],
+        )
+
+    def test_typedef_shadowed_after_complete_array_declarator(self):
+        ast = self.parse(
+            """
+            typedef char T;
+            void f(void) {
+                int T[sizeof(T)], u = sizeof(T);
+            }
+            """
+        )
+        array, variable = ast.ext[1].body.block_items
+        # The outer typedef is still visible within the array declarator.
+        self.assertEqual(
+            expand_init(array.type.dim),
+            [
+                "UnaryOp",
+                "sizeof",
+                ["Typename", ["TypeDecl", ["IdentifierType", ["T"]]]],
+            ],
+        )
+        # The completed declarator hides it before the following initializer.
+        self.assertEqual(
+            expand_init(variable.init),
+            ["UnaryOp", "sizeof", ["ID", "T"]],
+        )
+
     def test_innerscope_reuse_typedef_name(self):
         # identifiers can be reused in inner scopes; the original should be
         # restored at the end of the block
