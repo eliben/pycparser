@@ -411,7 +411,7 @@ class CGenerator:
         self.indent_level = 0
         body = self.visit(n.body)
         if n.param_decls:
-            knrdecls = "".join(self._generate_stmt(p) for p in n.param_decls)
+            knrdecls = self._generate_body(n.param_decls)
             return decl + "\n" + knrdecls + body + "\n"
         else:
             return decl + "\n" + body + "\n"

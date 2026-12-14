@@ -184,6 +184,19 @@ class TestCtoC(unittest.TestCase):
             declared_type(twins_ast.ext[0]), declared_type(twins_ast.ext[1])
         )
 
+    def test_knr_shared_type_definition(self):
+        src = """
+            int same_channel(in, out)
+                enum Channel { MONO, STEREO } in, out;
+            {
+                return in == out;
+            }
+        """
+        generated = self._assert_ctoc_correct(src)
+        # Emitting the enum twice would redefine both enumerators.
+        left, right = parse_to_ast(generated).ext[0].param_decls
+        self.assertIs(declared_type(left), declared_type(right))
+
     def test_switch_shared_type_definitions(self):
         # Null statements make declarations after labels valid before C23.
         src = """
