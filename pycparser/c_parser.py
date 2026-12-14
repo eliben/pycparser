@@ -572,11 +572,15 @@ class CParser:
             return False
         return tok.type in _STARTS_EXPRESSION
 
+    def _starts_label(self) -> bool:
+        # Labels have a separate namespace, so a typedef name can be a label.
+        return self._peek_type() in {"ID", "TYPEID"} and self._peek_type(2) == "COLON"
+
     def _starts_statement(self) -> bool:
         if self._peek_type() == "ATTRIBUTE_BEGIN":
             mark = self._mark()
             self._parse_attribute_specifier_sequence()
-            starts = not self._starts_declaration()
+            starts = not self._starts_declaration() or self._starts_label()
             self._reset(mark)
             return starts
         tok_type = self._peek_type()
@@ -584,7 +588,7 @@ class CParser:
             return False
         if tok_type in _STARTS_STATEMENT:
             return True
-        return self._starts_expression()
+        return self._starts_expression() or self._starts_label()
 
     def _starts_declarator(self, id_only: bool = False) -> bool:
         tok_type = self._peek_type()
@@ -1400,9 +1404,11 @@ class CParser:
             members.append(self._parse_enumerator())
         return c_ast.EnumeratorList(members, coord)
 
-    # BNF: enumerator : ID ('=' constant_expression)?
+    # BNF: enumerator : identifier_or_typeid ('=' constant_expression)?
     def _parse_enumerator(self) -> c_ast.Node:
-        name_tok = self._expect("ID")
+        name_tok = self._advance()
+        if name_tok.type not in {"ID", "TYPEID"}:
+            self._parse_error("Expected identifier", self._tok_coord(name_tok))
         attributes = self._parse_attribute_specifier_sequence()
         if self._accept("EQUALS"):
             value = self._parse_constant_expression()
@@ -1414,6 +1420,7 @@ class CParser:
             self._tok_coord(name_tok),
             attributes=attributes,
         )
+        # The initializer still sees any typedef from the enclosing scope.
         self._add_identifier(enum.name, enum.coord)
         return enum
 
@@ -1768,7 +1775,7 @@ class CParser:
         match tok_type:
             case "CASE" | "DEFAULT":
                 return self._parse_labeled_statement()
-            case "ID" if self._peek_type(2) == "COLON":
+            case "ID" | "TYPEID" if self._peek_type(2) == "COLON":
                 return self._parse_labeled_statement()
             case "LBRACE":
                 return self._parse_compound_statement()
@@ -1816,14 +1823,14 @@ class CParser:
             attributes = self._parse_attribute_specifier_sequence()
             if self._accept("SEMI"):
                 return c_ast.AttributeDeclaration(attributes, attributes[0].coord)
-            if self._starts_declaration():
+            if self._starts_declaration() and not self._starts_label():
                 return self._attribute_declarations(
                     self._parse_declaration(), attributes
                 )
             return self._attribute_statement(self._parse_statement(), attributes)
         if self._peek_type() == "_STATIC_ASSERT":
             return self._parse_static_assert()
-        if self._starts_declaration():
+        if self._starts_declaration() and not self._starts_label():
             return self._parse_declaration()
         return self._parse_statement()
 
@@ -1853,13 +1860,13 @@ class CParser:
             block_items=block_items, coord=self._tok_coord(lbrace_tok)
         )
 
-    # BNF: labeled_statement : ID ':' statement
+    # BNF: labeled_statement : identifier_or_typeid ':' statement
     #                        | CASE constant_expression ':' statement
     #                        | DEFAULT ':' statement
     def _parse_labeled_statement(self) -> c_ast.Node:
         tok_type = self._peek_type()
         match tok_type:
-            case "ID":
+            case "ID" | "TYPEID":
                 name_tok = self._advance()
                 self._expect("COLON")
                 if self._starts_statement():
@@ -1954,15 +1961,15 @@ class CParser:
             case _:
                 self._parse_error("Invalid iteration statement", self._tok_coord(tok))
 
-    # BNF: jump_statement : GOTO ID ';' | BREAK ';' | CONTINUE ';'
+    # BNF: jump_statement : GOTO identifier_or_typeid ';' | BREAK ';' | CONTINUE ';'
     #                     | RETURN expression? ';'
     def _parse_jump_statement(self) -> c_ast.Node:
         tok = self._advance()
         match tok.type:
             case "GOTO":
-                name_tok = self._expect("ID")
+                name = self._parse_identifier_or_typeid()
                 self._expect("SEMI")
-                return c_ast.Goto(name_tok.value, self._tok_coord(tok))
+                return c_ast.Goto(name.name, self._tok_coord(tok))
             case "BREAK":
                 self._expect("SEMI")
                 return c_ast.Break(self._tok_coord(tok))
@@ -2064,12 +2071,11 @@ class CParser:
     def _parse_cast_expression(self) -> c_ast.Node:
         result = self._try_parse_paren_type_name()
         if result is not None:
-            typ, mark, lparen_tok, _ = result
+            typ, _, lparen_tok, _ = result
             if self._peek_type() == "LBRACE":
-                # (type){...} is a compound literal, not a cast. Examples:
-                #   (int){1}      -> compound literal, handled in postfix
-                #   (int) x       -> cast, handled below
-                self._reset(mark)
+                # Reuse the type: reparsing an enum definition would see the
+                # enumerators registered by the first pass.
+                return self._parse_postfix_expression(result)
             else:
                 expr = self._parse_cast_expression()
                 return c_ast.Cast(typ, expr, self._tok_coord(lparen_tok))
@@ -2098,13 +2104,14 @@ class CParser:
             tok = self._advance()
             result = self._try_parse_paren_type_name()
             if result is not None:
-                typ, mark, _, _ = result
+                typ, _, _, _ = result
                 if self._peek_type() != "LBRACE":
                     return c_ast.UnaryOp(tok.value, typ, self._tok_coord(tok))
                 # sizeof (type){...} has an expression operand, including
                 # any postfix operators following the compound literal.
-                self._reset(mark)
-            expr = self._parse_unary_expression()
+                expr = self._parse_postfix_expression(result)
+            else:
+                expr = self._parse_unary_expression()
             return c_ast.UnaryOp(tok.value, expr, self._tok_coord(tok))
 
         if tok_type == "_ALIGNOF":
@@ -2120,9 +2127,12 @@ class CParser:
     #                           | compound_literal postfix_suffix*
     #      compound_literal : '(' storage_class_specifiers? type_name ')'
     #                         braced_initializer
-    def _parse_postfix_expression(self) -> c_ast.Node:
+    def _parse_postfix_expression(
+        self,
+        parsed_type: tuple[c_ast.Typename, int, Token, list[str]] | None = None,
+    ) -> c_ast.Node:
         expr = None
-        result = self._try_parse_paren_type_name()
+        result = parsed_type or self._try_parse_paren_type_name()
         if result is not None:
             typ, mark, lparen_tok, storage = result
             # Disambiguate between casts and compound literals:

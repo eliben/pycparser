@@ -255,6 +255,35 @@ class TestAttributeParser(unittest.TestCase):
         self.assertEqual(declaration.name, "value")
         self.assertIsInstance(end.stmt, c_ast.EmptyStatement)
 
+    def test_typedef_names_as_attributed_labels(self):
+        tree = self.parser.parse("""
+            typedef int T, U;
+            void f(void) {
+                goto T;
+                [[maybe_unused]] T: [[maybe_unused]] U:
+                [[maybe_unused]] T value;
+            }
+        """)
+        jump, label, declaration = tree.ext[-1].body.block_items
+        self.assertEqual(jump.name, "T")
+        self.assertEqual(label.name, "T")
+        self.assertIsInstance(label.stmt, c_ast.Label)
+        self.assertEqual(label.stmt.name, "U")
+        self.assertIsInstance(label.stmt.stmt, c_ast.EmptyStatement)
+        for node in (label, label.stmt, declaration):
+            self.assertEqual(node.attributes[0].attributes[0].name, "maybe_unused")
+        self.assertEqual(declaration.type.type.names, ["T"])
+
+    def test_typedef_name_as_attributed_enumerator(self):
+        tree = self.parser.parse("""
+            typedef char T;
+            void f(void) { enum { T [[deprecated]] = sizeof(T) }; }
+        """)
+        enumerator = tree.ext[1].body.block_items[0].type.values.enumerators[0]
+        self.assertEqual(enumerator.attributes[0].attributes[0].name, "deprecated")
+        self.assertIsInstance(enumerator.value.expr, c_ast.Typename)
+        self.assertEqual(enumerator.value.expr.type.type.names, ["T"])
+
     def test_scope_and_parameter_shadowing(self):
         ast = self.parser.parse("""
             typedef int T;

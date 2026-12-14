@@ -6835,6 +6835,117 @@ class TestCParser_typenames(TestCParser_base):
             """
         self.assertIsInstance(self.parse(s1), FileAST)
 
+    def test_enumerator_reuse_typedef_name(self):
+        tree = self.parse("""
+            typedef char T, U;
+            void f(void) {
+                { enum { T = sizeof(T), U = T + 1 }; int value = U; }
+                T *outside;
+            }
+        """)
+        block, outside = tree.ext[-1].body.block_items
+        t, u = block.block_items[0].type.values.enumerators
+        self.assertIsInstance(t.value.expr, Typename)
+        self.assertEqual(t.value.expr.type.type.names, ["T"])
+        self.assertIsInstance(u.value.left, ID)
+        self.assertEqual(u.value.left.name, "T")
+        self.assertEqual(block.block_items[1].init.name, "U")
+        self.assertEqual(outside.type.type.type.names, ["T"])
+
+    def test_enumerator_reuse_typedef_name_without_initializer(self):
+        tree = self.parse(
+            "typedef int T, U; void f(void) { enum { T, U }; int value = U; }"
+        )
+        enum, value = tree.ext[-1].body.block_items
+        self.assertEqual([e.name for e in enum.type.values.enumerators], ["T", "U"])
+        self.assertEqual(value.init.name, "U")
+
+    def test_enumerator_conflicts_with_same_scope_typedef(self):
+        for source in (
+            "typedef int T; enum { T = 1 };",
+            "void f(void) { typedef int T; enum { T }; }",
+        ):
+            with (
+                self.subTest(source=source),
+                self.assertRaisesRegex(ParseError, "previously declared as typedef"),
+            ):
+                self.parse(source)
+
+    def test_enumerator_shadowing_in_control_condition(self):
+        tree = self.parse("""
+            typedef char T;
+            void f(void) {
+                if (sizeof(enum { T = sizeof(T) })) { int value = T; }
+                T *outside;
+            }
+        """)
+        branch, outside = tree.ext[1].body.block_items
+        enum = branch.cond.expr.type.type
+        self.assertIsInstance(enum.values.enumerators[0].value.expr, Typename)
+        self.assertEqual(branch.iftrue.block_items[0].init.name, "T")
+        self.assertEqual(outside.type.type.type.names, ["T"])
+
+    def test_compound_literal_enumerator_binding(self):
+        # Parsing the type twice would let the enumerator from the first pass
+        # hide the typedef inside its own initializer on the second pass.
+        for dialect, storage in (("legacy", ""), ("c23", "static ")):
+            parser = c_parser.CParser(dialect=dialect)
+            for prefix in ("", "sizeof "):
+                for array in (False, True):
+                    typ = storage + "enum { T = sizeof(T) }" + ("[]" if array else "")
+                    expression = f"{prefix}({typ}){{0}}" + ("[0]" if array else "")
+                    with self.subTest(dialect=dialect, expression=expression):
+                        tree = parser.parse(
+                            f"typedef char T; void f(void) {{ {expression}; }}"
+                        )
+                        node = tree.ext[1].body.block_items[0]
+                        if prefix:
+                            self.assertIsInstance(node, UnaryOp)
+                            self.assertEqual(node.op, "sizeof")
+                            node = node.expr
+                        if array:
+                            self.assertIsInstance(node, ArrayRef)
+                            node = node.name
+                        self.assertIsInstance(node, CompoundLiteral)
+                        self.assertEqual(node.storage, storage.split())
+                        decl = node.type.type.type if array else node.type.type
+                        enumerator = decl.type.values.enumerators[0]
+                        self.assertIsInstance(enumerator.value.expr, Typename)
+                        self.assertEqual(enumerator.value.expr.type.type.names, ["T"])
+
+    def test_label_reuse_typedef_name(self):
+        tree = self.parse("""
+            typedef int T, U;
+            void f(void) {
+                goto T;
+                T: U: ;
+                T x;
+                U y;
+            }
+        """)
+        jump, label, x, y = tree.ext[-1].body.block_items
+        self.assertEqual(jump.name, "T")
+        self.assertIsInstance(label, Label)
+        self.assertEqual(label.name, "T")
+        self.assertIsInstance(label.stmt, Label)
+        self.assertEqual(label.stmt.name, "U")
+        self.assertEqual(x.type.type.names, ["T"])
+        self.assertEqual(y.type.type.names, ["U"])
+
+    def test_typedef_labels_in_control_statements(self):
+        for statement in (
+            "if (x) T: x++; else x--;",
+            "while (x) T: break;",
+            "switch (x) { case 1: T:; }",
+        ):
+            with self.subTest(statement=statement):
+                tree = self.parse(
+                    f"typedef int T; void f(int x) {{ {statement} T value; }}"
+                )
+                self.assertEqual(
+                    tree.ext[1].body.block_items[-1].type.type.names, ["T"]
+                )
+
     def test_for_loop_reuse_typedef_name(self):
         # Looking for an else peeks at TT while the loop's TT is still visible.
         s = """
