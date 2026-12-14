@@ -127,13 +127,13 @@ class CParser:
         raise ParseError(f"{coord}: {msg}")
 
     def _push_scope(self) -> None:
+        # An empty scope does not change any buffered identifier's classification.
         self._scope_stack.append({})
-        self._typedef_checked_token = None
 
     def _pop_scope(self) -> None:
         assert len(self._scope_stack) > 1, "Cannot pop the global scope"
-        self._scope_stack.pop()
-        self._typedef_checked_token = None
+        if self._scope_stack.pop():
+            self._typedef_checked_token = None
 
     def _add_typedef_name(self, name: str, coord: Coord | None) -> None:
         """Add a new typedef name (ie a TYPEID) to the current scope"""
@@ -1773,15 +1773,34 @@ class CParser:
             case "LBRACE":
                 return self._parse_compound_statement()
             case "IF" | "SWITCH":
-                return self._parse_selection_statement()
+                return self._parse_scoped_statement(self._parse_selection_statement)
             case "WHILE" | "DO" | "FOR":
-                return self._parse_iteration_statement()
+                return self._parse_scoped_statement(self._parse_iteration_statement)
             case "GOTO" | "BREAK" | "CONTINUE" | "RETURN":
                 return self._parse_jump_statement()
             case "PPPRAGMA" | "_PRAGMA":
                 return self._parse_pppragma_directive()
             case _:
                 return self._parse_expression_statement()
+
+    def _parse_scoped_statement(self, parse: Callable[[], c_ast.Node]) -> c_ast.Node:
+        # Selection/iteration statements and their associated substatements
+        # introduce scopes even when they do not contain braces.
+        self._push_scope()
+        try:
+            return parse()
+        finally:
+            self._pop_scope()
+
+    def _parse_statement_body(self) -> c_ast.Node:
+        # A compound or control statement supplies its own body scope.
+        # Other statements need an implicit scope (C11 6.8.4p3, 6.8.5p5).
+        tok_type = self._peek_type()
+        if tok_type == "LBRACE":
+            return self._parse_compound_statement()
+        if tok_type in {"IF", "SWITCH", "WHILE", "DO", "FOR"}:
+            return self._parse_statement()
+        return self._parse_scoped_statement(self._parse_pragmacomp_or_statement)
 
     # BNF: pragmacomp_or_statement : pppragma_directive* statement
     def _parse_pragmacomp_or_statement(self) -> c_ast.Node:
@@ -1877,16 +1896,16 @@ class CParser:
                 self._expect("LPAREN")
                 cond = self._parse_expression()
                 self._expect("RPAREN")
-                then_stmt = self._parse_pragmacomp_or_statement()
+                then_stmt = self._parse_statement_body()
                 if self._accept("ELSE"):
-                    else_stmt = self._parse_pragmacomp_or_statement()
+                    else_stmt = self._parse_statement_body()
                     return c_ast.If(cond, then_stmt, else_stmt, self._tok_coord(tok))
                 return c_ast.If(cond, then_stmt, None, self._tok_coord(tok))
             case "SWITCH":
                 self._expect("LPAREN")
                 expr = self._parse_expression()
                 self._expect("RPAREN")
-                stmt = self._parse_pragmacomp_or_statement()
+                stmt = self._parse_statement_body()
                 return fix_switch_cases(c_ast.Switch(expr, stmt, self._tok_coord(tok)))
             case _:
                 self._parse_error("Invalid selection statement", self._tok_coord(tok))
@@ -1902,10 +1921,10 @@ class CParser:
                 self._expect("LPAREN")
                 cond = self._parse_expression()
                 self._expect("RPAREN")
-                stmt = self._parse_pragmacomp_or_statement()
+                stmt = self._parse_statement_body()
                 return c_ast.While(cond, stmt, self._tok_coord(tok))
             case "DO":
-                stmt = self._parse_pragmacomp_or_statement()
+                stmt = self._parse_statement_body()
                 self._expect("WHILE")
                 self._expect("LPAREN")
                 cond = self._parse_expression()
@@ -1915,16 +1934,13 @@ class CParser:
             case "FOR":
                 self._expect("LPAREN")
                 if self._peek_type() == "_STATIC_ASSERT" or self._starts_declaration():
-                    # Names declared here are scoped to the loop (C11 6.8.5p5)
-                    self._push_scope()
                     decls = self._parse_declaration()
                     init = c_ast.DeclList(decls, self._tok_coord(tok))
                     cond = self._parse_expression_opt()
                     self._expect("SEMI")
                     next_expr = self._parse_expression_opt()
                     self._expect("RPAREN")
-                    stmt = self._parse_pragmacomp_or_statement()
-                    self._pop_scope()
+                    stmt = self._parse_statement_body()
                     return c_ast.For(init, cond, next_expr, stmt, self._tok_coord(tok))
 
                 init = self._parse_expression_opt()
@@ -1933,7 +1949,7 @@ class CParser:
                 self._expect("SEMI")
                 next_expr = self._parse_expression_opt()
                 self._expect("RPAREN")
-                stmt = self._parse_pragmacomp_or_statement()
+                stmt = self._parse_statement_body()
                 return c_ast.For(init, cond, next_expr, stmt, self._tok_coord(tok))
             case _:
                 self._parse_error("Invalid iteration statement", self._tok_coord(tok))

@@ -6851,6 +6851,71 @@ class TestCParser_typenames(TestCParser_base):
             ["Decl", "x", ["PtrDecl", ["TypeDecl", ["IdentifierType", ["TT"]]]]],
         )
 
+    def test_control_statement_header_scope(self):
+        # Enum definitions in a condition or for clause belong to the control
+        # statement, so the later typedef may reuse the enumerator's name.
+        for statement in (
+            "if (sizeof(enum { T=1 })) {}",
+            "switch (sizeof(enum { T=1 })) { default: break; }",
+            "while (sizeof(enum { T=1 })) { break; }",
+            "do {} while (sizeof(enum { T=1 }) == 0);",
+            "for ((void)sizeof(enum { T=1 }); 0;) {}",
+            "for (; sizeof(enum { T=1 });) { break; }",
+            "for (; 0; (void)sizeof(enum { T=1 })) {}",
+            "for (int T=0; T<1; T++) {}",
+        ):
+            with self.subTest(statement=statement):
+                tree = self.parse(
+                    f"void f(void) {{ {statement} typedef int T; T value; }}"
+                )
+                self.assertEqual(
+                    tree.ext[0].body.block_items[-1].type.type.names, ["T"]
+                )
+
+    def test_control_statement_body_scope(self):
+        for statement in (
+            "if (1) (void)sizeof(enum { T=1 });",
+            "if (1) ; else (void)sizeof(enum { T=1 });",
+            "switch (1) default: (void)sizeof(enum { T=1 });",
+            "while (0) (void)sizeof(enum { T=1 });",
+            "do (void)sizeof(enum { T=1 }); while (0);",
+            "for (;0;) (void)sizeof(enum { T=1 });",
+            "if (1) label: (void)sizeof(enum { T=1 });",
+            "if (1) if (sizeof(enum { T=1 })) ;",
+            "if (1) { enum { T=1 }; }",
+            "if (1)\n#pragma audit\n(void)sizeof(enum { T=1 });",
+            'if (1) _Pragma("audit") (void)sizeof(enum { T=1 });',
+        ):
+            with self.subTest(statement=statement):
+                tree = self.parse(
+                    f"void f(void) {{ {statement} typedef int T; T value; }}"
+                )
+                self.assertEqual(
+                    tree.ext[0].body.block_items[-1].type.type.names, ["T"]
+                )
+
+    def test_attributed_control_statement_scope(self):
+        tree = c_parser.CParser(dialect="c23").parse("""
+            void f(void) {
+                [[vendor::a]] if (sizeof(enum { T=1 }))
+                    [[vendor::b]] (void)sizeof(enum { U=1 });
+                typedef int T, U;
+                T t;
+                U u;
+            }
+        """)
+        t, u = tree.ext[0].body.block_items[-2:]
+        self.assertEqual(t.type.type.names, ["T"])
+        self.assertEqual(u.type.type.names, ["U"])
+
+    def test_label_does_not_introduce_scope(self):
+        # An ordinary label does not supply the implicit scope that a control
+        # statement's body does. These names still conflict in one scope.
+        with self.assertRaisesRegex(ParseError, "previously declared as non-typedef"):
+            self.parse(
+                "void f(void) { label: (void)sizeof(enum { T=1 }); typedef int T; }"
+            )
+
     def test_buffered_identifiers_across_statement_expression_scope(self):
         # Scanning the parenthesized declarator reads through the inner block
         # before parsing it. Its T must still be interpreted in the right scope.
