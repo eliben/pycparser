@@ -175,7 +175,7 @@ class TestCParser_fundamentals(TestCParser_base):
         )
 
     def test_line_directive_filename_escaped_quote(self):
-        filename = r'ends-in-quote\"'
+        filename = r"ends-in-quote\""
         ast = self.parse(f'#line 7 "{filename}"\nint value;')
         self.assert_coord(ast.ext[0], 7, 5, filename)
 

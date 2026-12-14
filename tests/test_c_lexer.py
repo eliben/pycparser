@@ -639,7 +639,7 @@ class TestCLexerNoErrors(unittest.TestCase):
 
     def test_preprocessor_line_escaped_quotes(self):
         for directive in ("#line", "#"):
-            for filename in (r'ends-in-quote\"', r'\"quoted\"', ""):
+            for filename in (r"ends-in-quote\"", r"\"quoted\"", ""):
                 with self.subTest(directive=directive, filename=filename):
                     self.clex.input(f'{directive} 10 "{filename}"\nvalue')
                     token = require_token(self.clex.token())
