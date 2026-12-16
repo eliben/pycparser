@@ -914,6 +914,20 @@ struct S { [[deprecated]] int z _Pragma("member"); };""")
         self.assertIn("(thread_local static int){}", generated)
         self.assertIn("(static constexpr const unsigned long){42}", generated)
 
+    def test_bracket_and_brace_digraphs(self):
+        source = """
+            int values<:2:> = <%1, 2%>;
+            int head(void) <% return values<:0:>; %>
+        """
+        expected = "int values[2] = {1, 2}; int head(void) { return values[0]; }"
+        for dialect in ("legacy", "c23"):
+            with self.subTest(dialect=dialect):
+                parser = c_parser.CParser(dialect=dialect)
+                ast = parser.parse(source)
+                self.assertTrue(compare_asts(ast, parser.parse(expected)))
+                generated = c_generator.CGenerator().visit(ast)
+                self.assertTrue(compare_asts(ast, parser.parse(generated)), generated)
+
     def test_c23_compound_literal_postfix(self):
         parser = c_parser.CParser(dialect="c23")
         source = """
