@@ -48,6 +48,22 @@ class TestCLexerNoErrors(unittest.TestCase):
         self.assertTokensTypes("$dollar cent$", ["ID", "ID"])
         self.assertTokensTypes("i ^= 1;", ["ID", "XOREQUAL", "INT_CONST_DEC", "SEMI"])
 
+    def test_bracket_and_brace_digraphs(self):
+        self.clex.input("<: :> <% %> < : % >")
+        self.assertEqual(
+            [(tok.type, tok.value, tok.column) for tok in token_list(self.clex)],
+            [
+                ("LBRACKET", "<:", 1),
+                ("RBRACKET", ":>", 4),
+                ("LBRACE", "<%", 7),
+                ("RBRACE", "%>", 10),
+                ("LT", "<", 13),
+                ("COLON", ":", 15),
+                ("MOD", "%", 17),
+                ("GT", ">", 19),
+            ],
+        )
+
     def test_form_feed_and_vertical_tab_whitespace(self):
         self.clex.input("\fint\vx;\n \t\f\vy;")
         self.assertEqual(

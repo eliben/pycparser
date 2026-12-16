@@ -170,7 +170,9 @@ class CLexer:
                 return self._attribute_token("ATTRIBUTE_END", match.end())
         # Only run regexp check if we are starting an attribute, to avoid
         # costly regex matching for every token.
-        elif char == "[" and (match := _attribute_begin.match(text, pos)):
+        elif (char == "[" or (char == "<" and text.startswith("<:", pos))) and (
+            match := _attribute_begin.match(text, pos)
+        ):
             self._in_attribute = True
             return self._attribute_token("ATTRIBUTE_BEGIN", match.end())
         # An identifier start other than a literal prefix (L, u, U) can only
@@ -332,6 +334,11 @@ class CLexer:
                     break
                 pos += 1
                 continue
+            if ch in "<:%" and (
+                delimiter := _delimiter_digraphs.get(text[pos : pos + 2])
+            ):
+                ch = delimiter
+                pos += 1
             if ch in pairs:
                 closers.append(pairs[ch])
             elif ch in ")]}":
@@ -602,8 +609,9 @@ _c23_keywords = {
 
 # valid C identifiers (K&R2: A.2.3), plus '$' (supported by some compilers)
 _identifier = r"[a-zA-Z_$][0-9a-zA-Z_$]*"
-_attribute_begin = re.compile(r"\[\s*\[")
-_attribute_end = re.compile(r"\]\s*\]")
+_delimiter_digraphs = {"<:": "[", ":>": "]", "<%": "{", "%>": "}"}
+_attribute_begin = re.compile(r"(?:\[|<:)\s*(?:\[|<:)")
+_attribute_end = re.compile(r"(?:\]|:>)\s*(?:\]|:>)")
 _attribute_word = re.compile(rf"{_identifier}|(?:[0-9]|\.[0-9])(?:[eEpP][+-]|[\w.'])*")
 
 # Accept digit separators in all dialects, retaining them in token values.
@@ -879,9 +887,13 @@ _fixed_tokens: list[_FixedToken] = [
     _FixedToken("LPAREN", "("),
     _FixedToken("RPAREN", ")"),
     _FixedToken("LBRACKET", "["),
+    _FixedToken("LBRACKET", "<:"),
     _FixedToken("RBRACKET", "]"),
+    _FixedToken("RBRACKET", ":>"),
     _FixedToken("LBRACE", "{"),
+    _FixedToken("LBRACE", "<%"),
     _FixedToken("RBRACE", "}"),
+    _FixedToken("RBRACE", "%>"),
     _FixedToken("COMMA", ","),
     _FixedToken("PERIOD", "."),
     _FixedToken("SEMI", ";"),

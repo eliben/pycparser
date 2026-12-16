@@ -69,6 +69,17 @@ class TestAttributeParser(unittest.TestCase):
         self.assertEqual(second.attributes[0].name, "deprecated")
         self.assertEqual(second.attributes[0].arguments, '"old"')
 
+    def test_digraph_attribute_delimiters(self):
+        source = "<:[maybe_unused]:> <:<:vendor::tag(<% [1 :>, <: 2 ] %>):>:> int x;"
+        decl = self.parser.parse(source).ext[0]
+        first, second = decl.attributes
+        self.assertEqual(first.attributes[0].name, "maybe_unused")
+        self.assertEqual(second.attributes[0].arguments, "<% [1 :>, <: 2 ] %>")
+
+    def test_unbalanced_digraph_in_attribute_arguments(self):
+        with self.assertRaisesRegex(c_parser.ParseError, "Mismatched delimiter"):
+            self.parser.parse("[[vendor::tag(<% 1)]] int x;")
+
     def test_empty_groups_and_argument_clauses(self):
         decl = self.parser.parse(
             "[[]] [[,vendor::plain,,vendor::empty(),]] int x;"
