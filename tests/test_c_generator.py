@@ -111,9 +111,99 @@ class TestCtoC(unittest.TestCase):
         self._assert_ctoc_correct("auto int a;")
         self._assert_ctoc_correct("register int a;")
         self._assert_ctoc_correct("_Thread_local int a;")
-        # Plain declarators do not share a type-definition node, so they stay
-        # separate. Joining them is not required for the types to match.
-        self.assertEqual(self._run_c_to_c("int b, a;"), "int b;\nint a;\n")
+        self.assertEqual(self._run_c_to_c("int b, a;"), "int b, a;\n")
+        self.assertEqual(self._run_c_to_c("int b; int a;"), "int b;\nint a;\n")
+
+    def test_declaration_groups(self):
+        for source, expected in (
+            ("unsigned long int a, *b;", "unsigned long int a, *b;"),
+            ("typedef int A, *B;", "typedef int A, *B;"),
+            ("struct S { int a, b : 2, : 3; };", "int a, b : 2,  : 3;"),
+            ("void f(void) { int a, *b, c[2]; }", "int a, *b, c[2];"),
+            ("int f(a, b) int a, b; { return a + b; }", "int a, b;"),
+        ):
+            with self.subTest(source=source):
+                generated = self._assert_ctoc_correct(source)
+                self.assertIn(expected, generated)
+
+    def test_declarator_hiding_typedef(self):
+        for declaration in (
+            "T T, W;",
+            "static const T a, T, *b, c[2];",
+            "T a[sizeof(enum {T = 1})], b;",
+        ):
+            with self.subTest(declaration=declaration):
+                source = "typedef int T; void f(void) { " + declaration + " }"
+                self._assert_ctoc_correct(source)
+
+    def test_c23_declaration_groups(self):
+        parser = c_parser.CParser(dialect="c23")
+        cases = [
+            ("typedef int T;", "typeof(T) T[2], W;"),
+            ("typedef int T;", "alignas(T) int T, W;"),
+            ("double x;", "typeof(x) x[2], y;"),
+            ("int x;", "_Atomic(typeof(x)) x[2], y;"),
+            ("char x;", "_BitInt(sizeof(x) * 8) x[2], y;"),
+            ("typedef unsigned T;", "enum E : T { E0 } T, W;"),
+            ("char x[32];", "[[gnu::aligned(sizeof(x))]] int x, y;"),
+        ]
+        for prefix, declaration in cases:
+            with self.subTest(declaration=declaration):
+                source = prefix + " void f(void) { " + declaration + " }"
+                ast = parser.parse(source)
+                generated = c_generator.CGenerator().visit(ast)
+                self.assertTrue(compare_asts(ast, parser.parse(generated)), generated)
+                self.assertIn(", ", generated)
+
+        # Matching text and coordinates do not make separate declarations one
+        # group: the second typeof must see the local array x.
+        source = (
+            "double x; void f(void) {\n#line 3\ntypeof(x) x[2];\n"
+            "#line 3\ntypeof(x) y;\n}"
+        )
+        generated = c_generator.CGenerator().visit(parser.parse(source))
+        self.assertIn("typeof(x) x[2];\n  typeof(x) y;", generated)
+
+    def test_declaration_groups_after_edits(self):
+        ast = parse_to_ast("int a, b;")
+        ast.ext[1].type.type = c_ast.IdentifierType(["double"])
+        self.assertEqual(c_generator.CGenerator().visit(ast), "int a;\ndouble b;\n")
+
+        parser = c_parser.CParser(dialect="c23")
+        for source, expected in (
+            ("int a, b;", "int a;\n[[deprecated]] int b;\n"),
+            (
+                "typedef int A, B;",
+                "typedef int A;\n[[deprecated]] typedef int B;\n",
+            ),
+        ):
+            with self.subTest(source=source):
+                ast = parser.parse(source)
+                ast.ext[1].attributes = (
+                    parser.parse("[[deprecated]] int old;").ext[0].attributes
+                )
+                self.assertEqual(c_generator.CGenerator().visit(ast), expected)
+
+    def test_nested_typeof_generation(self):
+        # Grouping must not render subtrees to decide whether to join them:
+        # doing so recursively in statement expressions can be exponential.
+        class CountingGenerator(c_generator.CGenerator):
+            constant_visits = 0
+
+            def visit_Constant(self, n):
+                self.constant_visits += 1
+                return super().visit_Constant(n)
+
+        expr = "0"
+        for _ in range(8):
+            expr = "({ typeof(" + expr + ") x; x; })"
+        source = "void f(void) { typeof(" + expr + ") y; }"
+        parser = c_parser.CParser(dialect="c23")
+        ast = parser.parse(source)
+        generator = CountingGenerator()
+        generated = generator.visit(ast)
+        self.assertTrue(compare_asts(ast, parser.parse(generated)))
+        self.assertEqual(generator.constant_visits, 1)
 
     def test_multi_declarator_type_definition_is_emitted_once(self):
         # One definition must be emitted once. Repeating it gives the later
@@ -1187,11 +1277,11 @@ struct S { [[deprecated]] int z _Pragma("member"); };""")
             ),
             (
                 "_Atomic(int) a, b;",
-                "_Atomic int a;\n_Atomic int b;\n",
+                "_Atomic int a, b;\n",
             ),
             (
                 "const _Atomic(int *) a, *b;",
-                "int * const _Atomic a;\nint * const _Atomic *b;\n",
+                "int * const _Atomic a, * const _Atomic *b;\n",
             ),
         ]
         for src, expected in cases:

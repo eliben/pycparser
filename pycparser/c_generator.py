@@ -261,36 +261,14 @@ class CGenerator:
             s += "\n" + self._make_indent()
         return s
 
-    def _defined_type(
-        self, n: c_ast.Node
-    ) -> c_ast.Struct | c_ast.Union | c_ast.Enum | None:
-        """Return the struct, union, or enum body this declarator defines.
-
-        ``union { struct a b; } u, *uu`` both return that same union node.
-        ``struct Foo x`` has no body, so it returns None. Callers compare
-        the result with ``is``: two anonymous structs that only look alike
-        are different nodes. Attribute wrappers are skipped too, since
-        each declarator can have its own wrapper around the shared body.
-        """
+    def _decl_type(self, n: c_ast.Node) -> c_ast.Node | None:
+        """Return the specifier shared by declarators from one declaration."""
         if not isinstance(n, (c_ast.Decl, c_ast.Typedef)):
             return None
         typ = n.type
-        while isinstance(
-            typ,
-            (
-                c_ast.PtrDecl,
-                c_ast.ArrayDecl,
-                c_ast.FuncDecl,
-                c_ast.TypeDecl,
-                c_ast.AttributedType,
-            ),
-        ):
+        while isinstance(typ, (c_ast.PtrDecl, c_ast.ArrayDecl, c_ast.FuncDecl)):
             typ = typ.type
-        if isinstance(typ, (c_ast.Struct, c_ast.Union)) and typ.decls is not None:
-            return typ
-        if isinstance(typ, c_ast.Enum) and typ.values is not None:
-            return typ
-        return None
+        return typ.type if isinstance(typ, c_ast.TypeDecl) else None
 
     def _same_decl_specs(self, left: c_ast.Node, right: c_ast.Node) -> bool:
         """Return whether two declarators have the same specifiers.
@@ -308,35 +286,39 @@ class CGenerator:
                 and left.align == right.align
                 and left.storage == right.storage
                 and left.funcspec == right.funcspec
+                and left.attributes == right.attributes
             )
         if isinstance(left, c_ast.Typedef) and isinstance(right, c_ast.Typedef):
-            return left.quals == right.quals and left.storage == right.storage
+            return (
+                left.quals == right.quals
+                and left.storage == right.storage
+                and left.attributes == right.attributes
+            )
         return False
 
-    def _coalesce_defined_types(
+    def _coalesce_declarations(
         self, nodes: list[c_ast.Node]
     ) -> list[c_ast.Node | list[c_ast.Node]]:
-        """Group consecutive declarators that share one type definition.
+        """Keep declarators sharing a specifier in one declaration.
 
-        ``union { struct a b; } u, *uu = &u`` is one group: both names
-        point at that union and their specifiers match.
-        ``struct { int a; } x; struct { int a; } y;`` stays two items,
-        because those are different definition nodes. One name on its
-        own, or a name whose specifiers differ from the next, is left
-        alone.
+        Splitting ``T T, W`` into ``T T; T W`` hides the typedef before W.
+        Preserving the original group also avoids reevaluating expressions
+        in typeof, alignment specifiers, and attributes after a name is hidden.
+        Separate declarations have distinct specifier nodes, even when their
+        text and coordinates match.
         """
         grouped: list[c_ast.Node | list[c_ast.Node]] = []
         index = 0
         while index < len(nodes):
             node = nodes[index]
-            defined = self._defined_type(node)
-            if defined is None:
+            specifier = self._decl_type(node)
+            if specifier is None:
                 grouped.append(node)
                 index += 1
                 continue
             end = index + 1
             while end < len(nodes) and self._same_decl_specs(node, nodes[end]):
-                if self._defined_type(nodes[end]) is not defined:
+                if self._decl_type(nodes[end]) is not specifier:
                     break
                 end += 1
             if end == index + 1:
@@ -347,7 +329,7 @@ class CGenerator:
         return grouped
 
     def _visit_decl_group(self, nodes: list[c_ast.Node]) -> str:
-        """Emit a group as one declaration, with the body on the first name.
+        """Emit a group with its shared specifiers before the first name.
 
         ``typedef struct { int a; } B, C`` keeps a single ``typedef`` and
         one body. ``struct { int a; } x, *y`` keeps ``*y`` on that same
@@ -418,7 +400,7 @@ class CGenerator:
 
     def visit_FileAST(self, n: c_ast.FileAST) -> str:
         s = ""
-        for ext in self._coalesce_defined_types(n.ext):
+        for ext in self._coalesce_declarations(n.ext):
             if isinstance(ext, list):
                 s += self._visit_decl_group(ext) + ";\n"
                 continue
@@ -613,7 +595,7 @@ class CGenerator:
         return s
 
     def _generate_body(self, nodes: list[c_ast.Node], add_indent: bool = False) -> str:
-        """Emit statements or members, grouping shared type definitions.
+        """Emit statements or members, preserving declaration groups.
 
         Callers handle braces and indentation levels; _generate_stmt supplies the
         punctuation for individual statements, declarations, and pragmas.
@@ -622,7 +604,7 @@ class CGenerator:
         if add_indent:
             indent += "  "
         parts: list[str] = []
-        for item in self._coalesce_defined_types(nodes):
+        for item in self._coalesce_declarations(nodes):
             if isinstance(item, list):
                 parts.append(indent + self._visit_decl_group(item) + ";\n")
             else:

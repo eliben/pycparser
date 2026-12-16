@@ -386,10 +386,23 @@ class TestAttributeGeneration(unittest.TestCase):
             void f(_Atomic(int) arg [[maybe_unused]]);
         """)
         self.assertIn("_Atomic int x [[vendor::x]];", generated)
-        self.assertIn("const _Atomic int *p [[vendor::p]];", generated)
-        self.assertIn("const _Atomic int y [[vendor::y]];", generated)
+        self.assertIn("const _Atomic int *p [[vendor::p]], y [[vendor::y]];", generated)
         self.assertIn("typedef _Atomic int A [[vendor::typedef]];", generated)
         self.assertIn("void f(_Atomic int arg [[maybe_unused]]);", generated)
+
+    def test_separate_type_attribute_expressions(self):
+        # The first sizeof(x) sees an array; the second sees a pointer. Matching
+        # attribute text must not cause these declarations to be combined.
+        generated = self.round_trip("""
+            typedef int T;
+            char x[16];
+            void f(void) {
+                T [[gnu::vector_size(sizeof(x))]] *x;
+                T [[gnu::vector_size(sizeof(x))]] T, y;
+            }
+        """)
+        self.assertIn("T [[gnu::vector_size(sizeof(x))]] *x;", generated)
+        self.assertIn("T [[gnu::vector_size(sizeof(x))]] T, y;", generated)
 
     def test_tag_and_member_attributes(self):
         generated = self.round_trip("""

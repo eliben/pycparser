@@ -471,6 +471,26 @@ class CParser:
 
             declarations.append(self._attach_type_attributes(fixed_decl, spec))
 
+        # Normalization may create a separate base type for each declarator.
+        # For `int a, *b;`, the .type chains are:
+        #   Decl(a) -> TypeDecl(a) -> IdentifierType(["int"])
+        #   Decl(b) -> PtrDecl -> TypeDecl(b) -> IdentifierType(["int"])
+        # Walk through any pointer, array, or function layers to TypeDecl,
+        # whose .type points to the base type. Reuse the first declarator's
+        # base type there, preserving each TypeDecl's name and attributes
+        # and the surrounding declarator layers.
+        # Separate declarations, such as `int a; int b;`, keep distinct base types.
+        if len(declarations) > 1:
+            shared_type = None
+            for declaration in declarations:
+                typ: Any = declaration
+                while not isinstance(typ, c_ast.TypeDecl):
+                    typ = typ.type
+                if shared_type is None:
+                    shared_type = typ.type
+                else:
+                    typ.type = shared_type
+
         return declarations
 
     def _build_function_definition(
