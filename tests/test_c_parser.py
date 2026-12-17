@@ -6810,7 +6810,7 @@ class TestCParser_typenames(TestCParser_base):
         # typedef is visible again immediately after the function.
         s1 = r"""
             typedef char TT;
-            void foo(unsigned TT, TT bar) {
+            void foo(TT bar, unsigned TT) {
               TT = 10;
             }
             TT x = 5;
@@ -6824,8 +6824,8 @@ class TestCParser_typenames(TestCParser_base):
                 [
                     "FuncDecl",
                     [
-                        ["Decl", "TT", ["TypeDecl", ["IdentifierType", ["unsigned"]]]],
                         ["Decl", "bar", ["TypeDecl", ["IdentifierType", ["TT"]]]],
+                        ["Decl", "TT", ["TypeDecl", ["IdentifierType", ["unsigned"]]]],
                     ],
                     ["TypeDecl", ["IdentifierType", ["void"]]],
                 ],
@@ -6836,7 +6836,7 @@ class TestCParser_typenames(TestCParser_base):
         # subsequent declarations.
         s2 = r"""
             typedef char TT;
-            void foo(unsigned TT, TT bar);
+            void foo(TT bar, unsigned TT);
             TT x = 5;
             """
         s2_ast = self.parse(s2)
@@ -6848,8 +6848,8 @@ class TestCParser_typenames(TestCParser_base):
                 [
                     "FuncDecl",
                     [
-                        ["Decl", "TT", ["TypeDecl", ["IdentifierType", ["unsigned"]]]],
                         ["Decl", "bar", ["TypeDecl", ["IdentifierType", ["TT"]]]],
+                        ["Decl", "TT", ["TypeDecl", ["IdentifierType", ["unsigned"]]]],
                     ],
                     ["TypeDecl", ["IdentifierType", ["void"]]],
                 ],
@@ -6860,11 +6860,29 @@ class TestCParser_typenames(TestCParser_base):
         # used as a type
         s3 = r"""
             typedef char TT;
-            void foo(unsigned TT, TT bar) {
+            void foo(TT bar, unsigned TT) {
               TT erroneous = 20;
             }
             """
         self.assertRaises(ParseError, self.parse, s3)
+
+    def test_parameter_name_hides_typedef_in_later_parameters(self):
+        # A parameter's name is visible in the parameters that follow it, and
+        # the typedef is visible again after the parameter list.
+        ast = self.parse(
+            """
+            typedef int T;
+            void f(int T, int a[T], int b[(T) + 1]);
+            T x;
+            """
+        )
+        a, b = ast.ext[1].type.args.params[1:]
+        self.assertEqual(expand_init(a.type.dim), ["ID", "T"])
+        self.assertEqual(
+            expand_init(b.type.dim),
+            ["BinaryOp", ["ID", "T"], "+", ["Constant", "int", "1"]],
+        )
+        self.assertEqual(ast.ext[2].type.type.names, ["T"])
 
     def test_nested_function_decls(self):
         # parameter names of nested function declarations must not escape into
