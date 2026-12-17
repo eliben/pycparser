@@ -1643,12 +1643,24 @@ class CParser:
 
     # BNF: parameter_list : parameter_declaration (',' parameter_declaration)*
     def _parse_parameter_list(self) -> c_ast.ParamList:
+        # A parameter's name is in scope from the end of its declarator to the
+        # end of the list (C11 6.2.1p4), so in "int T, int a[T]" the second T
+        # names the first parameter even when T is also a typedef name.
+        self._push_scope()
         first = self._parse_parameter_declaration()
+        self._add_parameter_name(first)
         params = c_ast.ParamList([first], first.coord)
         while self._peek_type() == "COMMA" and self._peek_type(2) != "ELLIPSIS":
             self._advance()
-            params.params.append(self._parse_parameter_declaration())
+            param = self._parse_parameter_declaration()
+            self._add_parameter_name(param)
+            params.params.append(param)
+        self._pop_scope()
         return params
+
+    def _add_parameter_name(self, param: c_ast.Node) -> None:
+        if isinstance(param, c_ast.Decl) and param.name:
+            self._add_identifier(param.name, param.coord)
 
     # BNF: parameter_declaration : declaration_specifiers declarator?
     #                            | declaration_specifiers abstract_declarator_opt
