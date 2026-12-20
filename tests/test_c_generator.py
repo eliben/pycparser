@@ -287,6 +287,17 @@ class TestCtoC(unittest.TestCase):
         left, right = parse_to_ast(generated).ext[0].param_decls
         self.assertIs(declared_type(left), declared_type(right))
 
+    def test_knr_implicit_int_return_type(self):
+        generated = self._assert_ctoc_correct("""
+            f(p, q)
+                char *p;
+                long q;
+            {
+                return p[q];
+            }
+        """)
+        self.assertTrue(generated.startswith("int f(p, q)\nchar *p;\nlong q;\n{"))
+
     def test_switch_shared_type_definitions(self):
         # Null statements make declarations after labels valid before C23.
         src = """
