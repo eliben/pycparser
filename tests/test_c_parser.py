@@ -3201,6 +3201,53 @@ class TestCParser_fundamentals(TestCParser_base):
             ],
         )
 
+        # ...also when the parameters are declared before the body
+        f5 = parse_fdef("""
+        que(p, c)
+        long p;
+        register char *c;
+        {
+            return 3;
+        }
+        """)
+
+        self.assertEqual(
+            fdef_decl(f5),
+            [
+                "Decl",
+                "que",
+                [
+                    "FuncDecl",
+                    [["ID", "p"], ["ID", "c"]],
+                    ["TypeDecl", ["IdentifierType", ["int"]]],
+                ],
+            ],
+        )
+        self.assertEqual(
+            [expand_decl(decl) for decl in f5.param_decls],
+            [
+                ["Decl", "p", ["TypeDecl", ["IdentifierType", ["long"]]]],
+                ["Decl", "c", ["PtrDecl", ["TypeDecl", ["IdentifierType", ["char"]]]]],
+            ],
+        )
+        self.assertEqual(list(map(type, f5.body.block_items)), [Return])
+
+    def test_invalid_implicit_int_function_definitions(self):
+        for src in (
+            "que(p);",
+            "que(p) int p;",
+            "que(p) int p; int x = 5;",
+            "que int f(void) { return 3; }",
+            "que int p; { return 3; }",
+        ):
+            with (
+                self.subTest(src=src),
+                self.assertRaisesRegex(
+                    ParseError, r"^:1:1: Invalid function definition$"
+                ),
+            ):
+                self.parse(src)
+
     def test_static_assert(self):
         f1 = self.parse("""
         _Static_assert(1, "123");

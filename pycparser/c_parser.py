@@ -864,9 +864,16 @@ class CParser:
             #    return 5;
             #   }
             #
-            # These get an implicit 'int' return type.
+            # These get an implicit 'int' return type. Declarations of the
+            # parameters can precede the body:
+            #
+            #   foo(p) char *p; {
+            #    return *p;
+            #   }
             decl = self._parse_id_declarator()
-            if self._peek_type() != "LBRACE":
+            if self._peek_type() != "LBRACE" and not (
+                isinstance(decl, c_ast.FuncDecl) and self._starts_declaration()
+            ):
                 self._parse_error("Invalid function definition", decl.coord)
             spec: _DeclSpec = {
                 "qual": [],
