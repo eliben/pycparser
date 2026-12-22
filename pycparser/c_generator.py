@@ -215,14 +215,23 @@ class CGenerator:
 
     def visit_BitIntType(self, n: c_ast.BitIntType) -> str:
         sign = n.signedness + " " if n.signedness else ""
-        return f"{sign}_BitInt({self._visit_expr(n.width)})"
+        width = self._visit_expr(n.width, allow_assignment=False)
+        return f"{sign}_BitInt({width})"
 
-    def _visit_expr(self, n: c_ast.Node, *, allow_comma: bool = False) -> str:
+    def _visit_expr(
+        self,
+        n: c_ast.Node,
+        *,
+        allow_comma: bool = False,
+        allow_assignment: bool = True,
+    ) -> str:
         """Render an expression or initializer with its required delimiters.
 
         Full expression contexts (returns, conditions, subscripts, etc.) allow
         bare commas. Individual arguments and initializers need comma grouping.
-        Statement expressions always need their own parentheses.
+        Statement expressions always need their own parentheses. A constant
+        expression is a conditional-expression, so an assignment needs its own
+        parentheses there, as a comma expression does.
         """
         match n:
             case c_ast.InitList():
@@ -230,6 +239,8 @@ class CGenerator:
             case c_ast.ExprList() if allow_comma:
                 return self.visit(n)
             case c_ast.ExprList() | c_ast.Compound():
+                return "(" + self.visit(n) + ")"
+            case c_ast.Assignment() if not allow_assignment:
                 return "(" + self.visit(n) + ")"
             case _:
                 return self.visit(n)
@@ -243,7 +254,7 @@ class CGenerator:
             else self._generate_decl(n)
         )
         if n.bitsize:
-            s += " : " + self._visit_expr(n.bitsize)
+            s += " : " + self._visit_expr(n.bitsize, allow_assignment=False)
         if n.init:
             s += " = " + self._visit_expr(n.init)
         return s
@@ -377,7 +388,8 @@ class CGenerator:
         return self._generate_struct_union_enum(n, name="enum")
 
     def visit_Alignas(self, n: c_ast.Alignas) -> str:
-        return f"_Alignas({self._visit_expr(n.alignment)})"
+        alignment = self._visit_expr(n.alignment, allow_assignment=False)
+        return f"_Alignas({alignment})"
 
     def visit_Enumerator(self, n: c_ast.Enumerator) -> str:
         name = n.name
@@ -386,7 +398,8 @@ class CGenerator:
         if not n.value:
             return f"{self._make_indent()}{name},\n"
         else:
-            return f"{self._make_indent()}{name} = {self._visit_expr(n.value)},\n"
+            value = self._visit_expr(n.value, allow_assignment=False)
+            return f"{self._make_indent()}{name} = {value},\n"
 
     def visit_FuncDef(self, n: c_ast.FuncDef) -> str:
         decl = self.visit(n.decl)
@@ -494,7 +507,7 @@ class CGenerator:
 
     def visit_StaticAssert(self, n: c_ast.StaticAssert) -> str:
         s = "_Static_assert("
-        s += self._visit_expr(n.cond)
+        s += self._visit_expr(n.cond, allow_assignment=False)
         if n.message:
             s += ", "
             s += self.visit(n.message)
@@ -508,7 +521,7 @@ class CGenerator:
 
     def visit_Case(self, n: c_ast.Case) -> str:
         s = self._generate_attributes(n.attributes) + " " if n.attributes else ""
-        s += "case " + self._visit_expr(n.expr) + ":\n"
+        s += "case " + self._visit_expr(n.expr, allow_assignment=False) + ":\n"
         return s + self._generate_body(n.stmts or [], add_indent=True)
 
     def visit_Default(self, n: c_ast.Default) -> str:
@@ -537,7 +550,7 @@ class CGenerator:
         return self._generate_struct_union_enum(n, "union")
 
     def visit_ArrayDesignator(self, n: c_ast.ArrayDesignator) -> str:
-        return "[" + self._visit_expr(n.expr) + "]"
+        return "[" + self._visit_expr(n.expr, allow_assignment=False) + "]"
 
     def visit_NamedInitializer(self, n: c_ast.NamedInitializer) -> str:
         s = ""

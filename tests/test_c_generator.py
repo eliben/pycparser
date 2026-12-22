@@ -807,6 +807,26 @@ class TestCtoC(unittest.TestCase):
             }
         """)
 
+    def test_assignment_in_constant_expression_contexts(self):
+        # A constant expression is a conditional-expression, so these grammar
+        # positions need parentheses around an assignment, as they do around
+        # comma expressions.
+        self._assert_ctoc_correct("""
+            void f(int x) {
+                _Static_assert((x = 1), "ok");
+                enum E { A = (x = 2) };
+                struct S { int bits : (x = 2); };
+                _Alignas((x = 8)) int y;
+                int a[3] = { [(x = 1)] = 1 };
+                switch (x) { case (x += 1): break; }
+            }
+        """)
+        parser = c_parser.CParser(dialect="c23")
+        ast = parser.parse("int width; _BitInt((width = 8)) b;")
+        generated = c_generator.CGenerator().visit(ast)
+        self.assertTrue(compare_asts(ast, parser.parse(generated)), generated)
+        self.assertIn("_BitInt((width = 8))", generated)
+
     def test_comma_operator_funcarg(self):
         self._assert_ctoc_correct(r"""
             void f(int x) { return x; }
