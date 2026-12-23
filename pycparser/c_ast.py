@@ -683,6 +683,8 @@ class Decl(Node):
             nodelist.append(("init", self.init))
         if self.bitsize is not None:
             nodelist.append(("bitsize", self.bitsize))
+        for i, child in enumerate(self.align or []):
+            nodelist.append((f"align[{i}]", child))
         for i, child in enumerate(self.attributes or []):
             nodelist.append((f"attributes[{i}]", child))
         return tuple(nodelist)
@@ -694,12 +696,12 @@ class Decl(Node):
             yield self.init
         if self.bitsize is not None:
             yield self.bitsize
+        yield from self.align or []
         yield from self.attributes or []
 
     attr_names = (
         "name",
         "quals",
-        "align",
         "storage",
         "funcspec",
     )
