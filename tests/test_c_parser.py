@@ -1387,6 +1387,20 @@ class TestCParser_fundamentals(TestCParser_base):
             ],
         )
 
+    def test_alignas_children(self):
+        class IDCollector(NodeVisitor):
+            def __init__(self):
+                self.names = []
+
+            def visit_ID(self, node):
+                self.names.append(node.name)
+
+        decl = self.parse("_Alignas(N) int x = M;").ext[0]
+        collector = IDCollector()
+        collector.visit(decl)
+        self.assertEqual(collector.names, ["M", "N"])
+        self.assertIn(("align[0]", decl.align[0]), decl.children())
+
     def test_alignas_with_typedef_in_struct(self):
         # Issue #472
         s = """
