@@ -1347,10 +1347,12 @@ class CParser:
     # BNF: struct_declarator : declarator? ':' constant_expression
     #                        | declarator (':' constant_expression)?
     def _parse_struct_declarator(self) -> "_DeclInfo":
-        if self._accept("COLON"):
+        colon_tok = self._accept("COLON")
+        if colon_tok:
             bitsize = self._parse_constant_expression()
+            coord = self._tok_coord(colon_tok)
             return {
-                "decl": c_ast.TypeDecl(None, None, None, None),
+                "decl": c_ast.TypeDecl(None, None, None, None, coord),
                 "bitsize": bitsize,
             }
 
@@ -2516,7 +2518,7 @@ class CParser:
             designation = self._parse_designation()
         init = self._parse_initializer()
         if designation is not None:
-            return c_ast.NamedInitializer(designation, init)
+            return c_ast.NamedInitializer(designation, init, designation[0].coord)
         return init
 
     # BNF: designation : designator_list '='
