@@ -321,6 +321,19 @@ class TestCParser_fundamentals(TestCParser_base):
                 self.assert_coord(ast.ext[0].init, 7, 3, "value.h")
                 self.assert_coord(ast.ext[0], 1, 5 if value == "1" else 6, "main.c")
 
+    def test_coords_designated_initializers(self):
+        # The coordinate is that of the field name, or of the '[' of an index.
+        for init, column in (("{.a = 1}", 5), ("{[1] = 3}", 4)):
+            with self.subTest(init=init):
+                init_list = self.parse(f"int v =\n  {init};").ext[0].init
+                self.assert_coord(init_list, 2, column)
+                self.assert_coord(init_list.exprs[0], 2, column)
+
+    def test_coords_unnamed_bitfield(self):
+        decl = self.parse("struct s {\n  int : 3;\n};").ext[0].type.decls[0]
+        self.assert_coord(decl, 2, 7)
+        self.assert_coord(decl.type, 2, 7)
+
     def test_coords_adjacent_strings_across_files(self):
         for filename in ("first.h", "", "main.c"):
             with self.subTest(filename=filename):
