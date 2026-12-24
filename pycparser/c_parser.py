@@ -2469,13 +2469,24 @@ class CParser:
             return False
 
         escape = left[escape_start + 1 :]
+        hex_digits = "0123456789abcdefABCDEF"
+        if escape[:1] in ("u", "U"):
+            # A complete universal character name has a fixed width and
+            # cannot absorb characters from the next literal, but the lexer
+            # accepts incomplete ones permissively: "\u00e" "9" must not
+            # become the complete UCN "\u00e9".
+            width = 4 if escape[0] == "u" else 8
+            digits = escape[1:]
+            return (
+                len(digits) < width
+                and all(ch in hex_digits for ch in digits)
+                and right[0] in hex_digits
+            )
         if escape.startswith("x"):
             # Hex escapes have no digit limit: "\x1" "a" must stay separated.
-            hex_digits = "0123456789abcdefABCDEF"
             return right[0] in hex_digits and all(ch in hex_digits for ch in escape[1:])
         # Octal escapes consume at most three digits: "\12" "3" needs a
-        # boundary, but "\123" "4" can become "\1234". Universal character names
-        # have fixed widths and cannot absorb characters from the next literal.
+        # boundary, but "\123" "4" can become "\1234".
         return (
             1 <= len(escape) < 3
             and all(ch in "01234567" for ch in escape)
