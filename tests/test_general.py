@@ -133,6 +133,17 @@ class TestParsing(unittest.TestCase):
                 self.assertIsInstance(decls[name].init, c_ast.Constant)
                 self.assertEqual(decls[name].init.type, "int")
 
+    @unittest.skipUnless(cpp_supported(), "cpp only works on Unix")
+    def test_c99_names_with_cpp(self):
+        fake_libc = os.path.join("utils", "fake_libc_include")
+        ast = parse_file(
+            self._find_file("c99_names.c"),
+            use_cpp=True,
+            cpp_path=cpp_path(),
+            cpp_args=cpp_args(["-nostdinc", f"-I{fake_libc}"]),
+        )
+        self.assertIsInstance(ast, c_ast.FileAST)
+
 
 if __name__ == "__main__":
     unittest.main()
