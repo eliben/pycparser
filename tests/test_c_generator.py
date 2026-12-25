@@ -893,6 +893,25 @@ class TestCtoC(unittest.TestCase):
             #pragma
         """)
 
+    def test_pragma_after_label_before_declaration_or_block_end(self):
+        self._assert_ctoc_correct(r"""
+            void f(int x) {
+                lbl:
+                    #pragma foo
+                    int a = 1;
+                switch (x) {
+                    case 1:
+                        _Pragma("bar")
+                        int y = a;
+                        break;
+                    default:
+                        #pragma baz
+                }
+                end:
+                    _Pragma("qux")
+            }
+        """)
+
     def test_pragma_before_declaration_semicolon_issue_478(self):
         generated = self._assert_ctoc_correct("""struct knote;
 #pragma clang diagnostic push

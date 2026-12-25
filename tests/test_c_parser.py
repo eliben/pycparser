@@ -3706,6 +3706,112 @@ struct klist { struct knote *slh_first; }
             s1_ast.ext[0].body.block_items[5].stmt.stmts[0].block_items[1], Assignment
         )
 
+    def test_pragma_after_label_before_declaration_or_block_end(self):
+        ast = self.parse("""
+            typedef int T;
+            void f(int x) {
+                lbl:
+                    #pragma first
+                    _Pragma("second")
+                    int a = 1;
+                lbl_t:
+                    #pragma typedef_decl
+                    T b = a;
+                lbl_assert:
+                    _Pragma("assert")
+                    _Static_assert(1, "ok");
+                switch (x) {
+                    case 1:
+                        #pragma in_case
+                        int y = b;
+                        y++;
+                        break;
+                    default:
+                        _Pragma("at_end")
+                }
+                lbl_end:
+                    #pragma block_end
+            }
+        """)
+        body = ast.ext[1].body.block_items
+        self.assertIsInstance(body[0], Label)
+        self.assertEqual(body[0].name, "lbl")
+        self.assertIsInstance(body[0].stmt, EmptyStatement)
+        self.assertIsInstance(body[1], Pragma)
+        self.assertEqual(body[1].string, "first")
+        self.assertIsInstance(body[2], Pragma)
+        self.assertEqual(body[2].string.value, '"second"')
+        self.assertIsInstance(body[3], Decl)
+        self.assertEqual(body[3].name, "a")
+
+        self.assertIsInstance(body[4], Label)
+        self.assertIsInstance(body[4].stmt, EmptyStatement)
+        self.assertIsInstance(body[5], Pragma)
+        self.assertIsInstance(body[6], Decl)
+        self.assertEqual(body[6].name, "b")
+
+        self.assertIsInstance(body[7], Label)
+        self.assertIsInstance(body[7].stmt, EmptyStatement)
+        self.assertIsInstance(body[8], Pragma)
+        self.assertIsInstance(body[9], StaticAssert)
+
+        switch_cases = body[10].stmt.block_items
+        self.assertIsInstance(switch_cases[0], Case)
+        self.assertEqual(
+            [type(s) for s in switch_cases[0].stmts],
+            [EmptyStatement, Pragma, Decl, UnaryOp, Break],
+        )
+        self.assertIsInstance(switch_cases[1], Default)
+        self.assertEqual(
+            [type(s) for s in switch_cases[1].stmts],
+            [EmptyStatement, Pragma],
+        )
+
+        self.assertIsInstance(body[11], Label)
+        self.assertEqual(body[11].name, "lbl_end")
+        self.assertIsInstance(body[11].stmt, EmptyStatement)
+        self.assertIsInstance(body[12], Pragma)
+        self.assertEqual(body[12].string, "block_end")
+
+    def test_pragma_after_label_with_c23_attributes_and_typedef_label(self):
+        c23 = c_parser.CParser(dialect="c23")
+        ast = c23.parse("""
+            typedef int T;
+            void f(void) {
+                lbl_decl:
+                    #pragma before_attr_decl
+                    [[maybe_unused]] int a = 1;
+                lbl_stmt:
+                    _Pragma("before_attr_stmt")
+                    [[likely]] a++;
+                lbl_typedef:
+                    #pragma before_typedef_label
+                    T:
+                        a++;
+            }
+        """)
+        body = ast.ext[1].body.block_items
+        self.assertIsInstance(body[0], Label)
+        self.assertIsInstance(body[0].stmt, EmptyStatement)
+        self.assertIsInstance(body[1], Pragma)
+        self.assertIsInstance(body[2], Decl)
+        self.assertEqual(body[2].attributes[0].attributes[0].name, "maybe_unused")
+
+        self.assertIsInstance(body[3], Label)
+        self.assertIsInstance(body[3].stmt, Compound)
+        self.assertEqual(
+            [type(s) for s in body[3].stmt.block_items],
+            [Pragma, AttributedStatement],
+        )
+
+        self.assertIsInstance(body[4], Label)
+        self.assertIsInstance(body[4].stmt, Compound)
+        self.assertEqual(
+            [type(s) for s in body[4].stmt.block_items],
+            [Pragma, Label],
+        )
+        self.assertEqual(body[4].stmt.block_items[1].name, "T")
+
 
 class TestCParser_static_assert(TestCParser_base):
     def test_aggregate_members(self):
