@@ -36,6 +36,48 @@ class TestParsing(unittest.TestCase):
             self.assertEqual(decl.init.type, typ)
 
     @unittest.skipUnless(cpp_supported(), "cpp only works on Unix")
+    def test_fake_stdbool_matches_dialect(self):
+        fake_libc = os.path.join(
+            os.path.dirname(__file__), "..", "utils", "fake_libc_include"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, "stdbool.c")
+            with open(filename, "w", encoding="utf-8") as source:
+                source.write(
+                    "#include <stdint.h>\n#include <stdbool.h>\n"
+                    "bool ready = true; bool done = false;\n"
+                )
+
+            # Override the version macro, so the test also works with a
+            # preprocessor that does not support the -std=c23 flag yet.
+            for dialect, version, typ, values in (
+                ("legacy", "201710L", "int", ("1", "0")),
+                ("c23", "202311L", "bool", ("true", "false")),
+            ):
+                with self.subTest(dialect=dialect):
+                    ast = parse_file(
+                        filename,
+                        use_cpp=True,
+                        cpp_path=cpp_path(),
+                        cpp_args=cpp_args(
+                            [
+                                "-nostdinc",
+                                f"-I{fake_libc}",
+                                "-w",  # The macro override is intentional.
+                                "-U__STDC_VERSION__",
+                                f"-D__STDC_VERSION__={version}",
+                            ]
+                        ),
+                        parser=CParser(dialect=dialect),
+                    )
+                    for decl, value in zip(ast.ext[-2:], values):
+                        self.assertEqual(decl.type.type.names, ["bool"])
+                        self.assertIsInstance(decl.init, c_ast.Constant)
+                        self.assertEqual(
+                            (decl.init.type, decl.init.value), (typ, value)
+                        )
+
+    @unittest.skipUnless(cpp_supported(), "cpp only works on Unix")
     def test_with_cpp(self):
         memmgr_path = self._find_file("memmgr.c")
         c_files_path = os.path.dirname(memmgr_path)
