@@ -198,10 +198,12 @@
 #define SCNuMAX "u"
 #define SCNxMAX "x"
 
-/* C99 stdbool.h defines */
+/* true and false are keywords in C23. */
 #define __bool_true_false_are_defined 1
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ <= 201710L
 #define false 0
 #define true 1
+#endif
 
 /* va_arg macros and type*/
 #define va_start(_ap, _type) __builtin_va_start((_ap))
