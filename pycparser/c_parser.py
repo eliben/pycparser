@@ -827,6 +827,8 @@ class CParser:
         ext = []
         while self._peek() is not None:
             ext.extend(self._parse_external_declaration())
+            # No backtracking crosses an external declaration boundary.
+            self._tokens.discard_consumed()
         return ext
 
     # BNF: external_declaration : function_definition
@@ -2788,6 +2790,11 @@ class _TokenStream:
         tok = self._buffer[self._index]
         self._index += 1
         return tok
+
+    def discard_consumed(self) -> None:
+        """Drop consumed tokens, keeping any lookahead. Invalidates earlier marks."""
+        del self._buffer[: self._index]
+        self._index = 0
 
     # The 'mark' and 'reset' methods are useful for speculative parsing with
     # backtracking; when the parser needs to examine a sequence of tokens
