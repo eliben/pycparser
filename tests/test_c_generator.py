@@ -556,6 +556,20 @@ class TestCtoC(unittest.TestCase):
             with self.subTest(src=src):
                 self._assert_ctoc_correct(src)
 
+    def test_member_access_on_numeric_constant(self):
+        # A '.' emitted straight after a numeric constant joins its spelling,
+        # so these round trips need more than a reparse to stay honest.
+        for src, expected in (
+            ("int x = 1 .k;", "int x = (1).k;"),
+            ("int x = 1 .e5;", "int x = (1).e5;"),
+            ("int x = 0x1f .p1;", "int x = (0x1f).p1;"),
+            ("int a = { 1 .k = 16 };", "int a = {(1).k = 16};"),
+            ("int x = 1 ->k;", "int x = 1->k;"),
+            ("int x = 'a' .k;", "int x = 'a'.k;"),
+        ):
+            with self.subTest(src=src):
+                self.assertEqual(self._assert_ctoc_correct(src), expected + "\n")
+
     def test_initlist(self):
         self._assert_ctoc_correct("int arr[] = {1, 2, 3};")
 
