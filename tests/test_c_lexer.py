@@ -382,6 +382,12 @@ class TestCLexerNoErrors(unittest.TestCase):
         self.assertTokensTypes(r"""'\x2f12'""", ["CHAR_CONST"])
         self.assertTokensTypes(r"""L'\xaf'""", ["WCHAR_CONST"])
 
+    def test_octal_escapes_in_character_constants(self):
+        self.assertTokensTypes(
+            r"'\123' '\1234' '\18' '\x1234'",
+            ["CHAR_CONST", "INT_CONST_CHAR", "INT_CONST_CHAR", "CHAR_CONST"],
+        )
+
     def test_unicode_char_constants(self):
         for prefix, token_type in (
             ("", "CHAR_CONST"),

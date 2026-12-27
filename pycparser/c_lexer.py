@@ -642,16 +642,18 @@ _unsupported_cxx_style_comment = r"\/\/"
 # validate Unicode code points. Each complete escape must match as one character
 # in _cconst_char, which is used for both single and multicharacter constants.
 # Matching is deliberately permissive: simple escapes accept extra letters and
-# punctuation, and numeric escapes accept decimal digits, not just octal digits.
+# punctuation, and numeric escapes may also start with 8 or 9.
 #
 # _cconst_char is also repeated in the error patterns. If an escape can match in
 # several ways, long malformed constants can cause exponential backtracking
 # (https://github.com/eliben/pycparser/issues/61). The lookaheads prevent this:
-# - Decimal and hexadecimal escapes consume the whole run of digits. For
-#   example, \123 cannot be split into \1 followed by the characters 2 and 3.
+# - Octal escapes consume up to three octal digits (C11 6.4.4.4). Shorter
+#   matches must end before a non-octal character, so \123 cannot split
+#   into \1 followed by 2 and 3. Hexadecimal escapes consume all hex digits.
 # - A simple \x escape is allowed only when no hexadecimal digit follows it.
 # - A complete Unicode escape cannot fall back to a simple \u or \U escape.
-# _bad_escape also excludes all decimal digits to agree with this permissiveness.
+# _bad_escape excludes ASCII digits, which can start octal or permissive decimal
+# escapes.
 
 # Universal character names consume exactly four hex digits after u or eight
 # after U. A following hex digit is a separate character, unlike with \x.
@@ -663,13 +665,16 @@ _unicode_escape = r"(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})"
 _simple_escape = (
     rf"(?!{_unicode_escape})" r"""([a-wyzA-Z._~!=&\^\-\\?'"]|x(?![0-9a-fA-F]))"""
 )
-_decimal_escape = r"""(\d+)(?!\d)"""
+_octal_escape = r"""([0-7]{3}|[0-7]{1,2}(?![0-7]))"""
+_decimal_escape = r"""([89]\d*)(?!\d)"""
 _hex_escape = r"""(x[0-9a-fA-F]+)(?![0-9a-fA-F])"""
 _bad_escape = r"""([\\][^a-zA-Z._~^!=&\^\-\\?'"x0-9])"""
 
 _escape_sequence = (
     r"""(\\("""
     + _simple_escape
+    + "|"
+    + _octal_escape
     + "|"
     + _decimal_escape
     + "|"

@@ -3016,6 +3016,10 @@ class TestCParser_fundamentals(TestCParser_base):
         d5 = "int i = 'wb';"
         self.assertEqual(self.get_decl_init(d5), ["Constant", "int", "'wb'"])
 
+        # An octal escape has at most three digits, so the 4 is a character.
+        d6 = r"int i = '\1234';"
+        self.assertEqual(self.get_decl_init(d6), ["Constant", "int", r"'\1234'"])
+
     def test_decl_named_inits(self):
         d1 = "int a = {.k = 16};"
         self.assertEqual(
