@@ -900,5 +900,8 @@ for _entry in _fixed_tokens:
 for _bucket in _fixed_tokens_by_first.values():
     _bucket.sort(key=lambda item: len(item.literal), reverse=True)
 
-_line_pattern: re.Pattern[str] = re.compile(r"([ \t]*line\W)|([ \t]*\d+)")
-_pragma_pattern: re.Pattern[str] = re.compile(r"[ \t]*pragma\W")
+# The lookahead keeps the directive keyword from matching a longer identifier
+# while still matching when the keyword ends the input; a consuming \W would
+# need a character to follow it.
+_line_pattern: re.Pattern[str] = re.compile(r"([ \t]*line(?!\w))|([ \t]*\d+)")
+_pragma_pattern: re.Pattern[str] = re.compile(r"[ \t]*pragma(?!\w)")
