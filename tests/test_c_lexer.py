@@ -90,6 +90,20 @@ class TestCLexerNoErrors(unittest.TestCase):
                 # Compare values, filenames, and coordinates as well as types.
                 self.assertEqual(token_list(self.clex), expected)
 
+    def test_universal_character_name_identifiers(self):
+        # UCNs survive preprocessing in identifiers (gcc -E emits the
+        # \UXXXXXXXX spelling). All spellings of one identifier must yield
+        # the same token value so scope tracking sees a single name.
+        self.clex.input(r"caf\u00e9 caf\U000000E9 \u03c0")
+        self.assertEqual(
+            [(t.type, t.value) for t in token_list(self.clex)],
+            [
+                ("ID", r"caf\U000000e9"),
+                ("ID", r"caf\U000000e9"),
+                ("ID", r"\U000003c0"),
+            ],
+        )
+
     def test_typedef_names_are_identifiers(self):
         self.assertTokensTypes(
             "typedef int T; T value;",

@@ -4066,6 +4066,16 @@ class TestCParser_dialects(unittest.TestCase):
             self.assertIsInstance(ast.ext[-1].init, ID)
             self.assertEqual(ast.ext[-1].init.name, "nullptr")
 
+    def test_universal_character_name_identifiers(self):
+        # A typedef name spelled with \uXXXX must be recognized when used
+        # with the equivalent \UXXXXXXXX spelling, and vice versa.
+        ast = c_parser.CParser().parse(
+            r"typedef int caf\u00e9; caf\U000000e9 x;"
+            r" int f(void) { caf\u00E9 y = x; return y; }"
+        )
+        self.assertIsInstance(ast.ext[0], Typedef)
+        self.assertEqual(ast.ext[1].type.type.names, [r"caf\U000000e9"])
+
     def test_c23_keyword_aliases(self):
         parser = c_parser.CParser(dialect="c23")
         ast = parser.parse("""
