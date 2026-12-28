@@ -179,7 +179,7 @@ class CLexer:
             m = _identifier_pattern.match(text, pos)
             assert m is not None
             end = m.end()
-            value = text[pos:end]
+            value = _normalize_identifier(text[pos:end])
             tok_type = (
                 "ID" if self._in_attribute else self._keyword_map.get(value, "ID")
             )
@@ -260,6 +260,7 @@ class CLexer:
                 self._pos += max(1, length)
                 return None
             case _RegexAction.ID:
+                value = _normalize_identifier(value)
                 tok_type = (
                     "ID" if self._in_attribute else self._keyword_map.get(value, "ID")
                 )
@@ -600,8 +601,15 @@ _c23_keywords = {
 ## Regexes for use in tokens
 ##
 
-# valid C identifiers (K&R2: A.2.3), plus '$' (supported by some compilers)
-_identifier = r"[a-zA-Z_$][0-9a-zA-Z_$]*"
+# valid C identifiers (K&R2: A.2.3), plus '$' (supported by some compilers).
+# Universal character names may appear in identifiers (C11 6.4.2.1); they
+# survive preprocessing, e.g. gcc -E emits caf\U000000e9 for café. Like
+# escapes in literals, the code point itself is not validated.
+_universal_character_name = r"\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})"
+_identifier = (
+    rf"(?:[a-zA-Z_$]|{_universal_character_name})"
+    rf"(?:[0-9a-zA-Z_$]|{_universal_character_name})*"
+)
 _attribute_begin = re.compile(r"\[\s*\[")
 _attribute_end = re.compile(r"\]\s*\]")
 _attribute_word = re.compile(rf"{_identifier}|(?:[0-9]|\.[0-9])(?:[eEpP][+-]|[\w.'])*")
@@ -830,7 +838,26 @@ _string_literal_pattern: re.Pattern[str] = re.compile(_string_literal)
 _identifier_only_first_chars = frozenset(ascii_letters + "_$").difference("LuU")
 # Every master-regex alternative starts with one of these characters. Other
 # characters (most punctuators) can skip the regex and go to the fixed tokens.
-_regex_first_chars = frozenset(ascii_letters + digits + "_$.'\"/")
+_regex_first_chars = frozenset(ascii_letters + digits + "_$.'\"/\\")
+
+_universal_character_name_pattern: re.Pattern[str] = re.compile(
+    r"\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})"
+)
+
+
+def _normalize_identifier(value: str) -> str:
+    """Canonicalize universal character names in an identifier.
+
+    The same identifier may be spelled with \\uXXXX, \\UXXXXXXXX, or either
+    hex case; scope tracking compares names as strings, so all spellings
+    must yield one token value.
+    """
+    if "\\" not in value:
+        return value
+    return _universal_character_name_pattern.sub(
+        lambda m: "\\U" + (m.group(1) or m.group(2)).rjust(8, "0").lower(),
+        value,
+    )
 
 
 @dataclass(frozen=True)
