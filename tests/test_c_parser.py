@@ -307,6 +307,13 @@ class TestCParser_fundamentals(TestCParser_base):
         self.assert_coord(self.parse(t7).ext[0], 2, 31)
         self.assert_coord(self.parse(t7).ext[0].type, 2, 31)
 
+    def test_coords_prefix_unary_operators(self):
+        text = 'void f(int *p) {\n  ++*\n# 9 "operand.h"\n    p;\n}'
+        stmt = self.parse(text, filename="main.c").ext[0].body.block_items[0]
+        self.assert_coord(stmt, 2, 3, "main.c")
+        self.assert_coord(stmt.expr, 2, 5, "main.c")
+        self.assert_coord(stmt.expr.expr, 9, 5, "operand.h")
+
     def test_coords_included_initializers(self):
         for value in ("1", '"value"', 'L"value"', 'u8"value"', 'u"value"', 'U"value"'):
             with self.subTest(value=value):

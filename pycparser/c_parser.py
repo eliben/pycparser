@@ -2120,12 +2120,12 @@ class CParser:
         if tok_type in {"PLUSPLUS", "MINUSMINUS"}:
             tok = self._advance()
             expr = self._parse_unary_expression()
-            return c_ast.UnaryOp(tok.value, expr, expr.coord)
+            return c_ast.UnaryOp(tok.value, expr, self._tok_coord(tok))
 
         if tok_type in {"AND", "TIMES", "PLUS", "MINUS", "NOT", "LNOT"}:
             tok = self._advance()
             expr = self._parse_cast_expression()
-            return c_ast.UnaryOp(tok.value, expr, expr.coord)
+            return c_ast.UnaryOp(tok.value, expr, self._tok_coord(tok))
 
         if tok_type == "SIZEOF":
             tok = self._advance()
