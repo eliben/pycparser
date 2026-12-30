@@ -62,6 +62,28 @@ class TestCLexerNoErrors(unittest.TestCase):
         )
         self.assertTokensTypes(" \t\f\v", [])
 
+    def test_form_feed_and_vertical_tab_in_directives(self):
+        self.clex.input('#\fpragma once\n#\vline 7 "adv.c"\n#pragma\fpack(1)\nint x;')
+        tokens = token_list(self.clex)
+        self.assertEqual(
+            [t.type for t in tokens],
+            [
+                "PPPRAGMA",
+                "PPPRAGMASTR",
+                "PPPRAGMA",
+                "PPPRAGMASTR",
+                "INT",
+                "ID",
+                "SEMI",
+            ],
+        )
+        self.assertEqual(tokens[1].value, "once")
+        self.assertEqual(tokens[3].value, "pack(1)")
+        self.assertEqual(
+            (tokens[4].lineno, tokens[4].column, tokens[4].filename),
+            (8, 1, "adv.c"),
+        )
+
     def test_form_feed_and_vertical_tab_in_literals(self):
         self.clex.input("\"a\fb\" '\v'")
         self.assertEqual(
