@@ -188,6 +188,20 @@ class TestCParser_fundamentals(TestCParser_base):
             ["Decl", "foo", ["TypeDecl", ["IdentifierType", ["int"]]]],
         )
 
+    def test_deeply_nested_input_raises_parse_error(self):
+        # Shallow nesting still parses.
+        self.parse("int f(void) { return " + "(" * 20 + "1" + ")" * 20 + "; }")
+        # Deeply nested (but syntactically valid) input must surface as
+        # ParseError, not as a leaked RecursionError.
+        for src in (
+            "int f(void) { return " + "(" * 500 + "1" + ")" * 500 + "; }",
+            "int f(void) {" + "{" * 300 + "}" * 300 + "}",
+        ):
+            with self.assertRaisesRegex(ParseError, "nested too deeply"):
+                self.parse(src)
+        # The parser remains usable after the failure.
+        self.assertEqual(len(self.parse("int x;").ext), 1)
+
     def test_line_directive_filename_escaped_quote(self):
         filename = r"ends-in-quote\""
         ast = self.parse(f'#line 7 "{filename}"\nint value;')
