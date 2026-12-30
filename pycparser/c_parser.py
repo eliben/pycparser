@@ -114,8 +114,22 @@ class CParser:
         self.clex.input(text, filename)
         self._tokens = _TokenStream(self.clex.token)
 
-        ast = self._parse_translation_unit_or_empty()
-        tok = self._peek()
+        try:
+            ast = self._parse_translation_unit_or_empty()
+            tok = self._peek()
+        except RecursionError:
+            # Deeply nested input (parenthesized expressions, blocks, calls,
+            # struct definitions, ...) recurses once per nesting level.
+            # Report it through the same ParseError channel as every other
+            # input-driven failure instead of leaking RecursionError, which
+            # callers handling ParseError would not expect. The exact depth
+            # at which this triggers depends on the caller's stack, so no
+            # coordinate is available here.
+            raise ParseError(
+                f"{filename}: input nested too deeply to parse"
+                if filename
+                else "input nested too deeply to parse"
+            ) from None
         if tok is not None:
             self._parse_error(f"before: {tok.value}", self._tok_coord(tok))
         return ast
