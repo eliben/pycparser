@@ -90,6 +90,16 @@ class CGenerator:
 
     def visit_StructRef(self, n: c_ast.StructRef) -> str:
         sref = self._parenthesize_unless_simple(n.name)
+        # A '.' directly after a numeric constant becomes part of that
+        # constant's spelling: 1 .e5 and 0x1f .p1 would come back as single
+        # floating constants, and 1 .k does not lex at all. Parentheses keep
+        # the member access. '->' can't start a constant, so it is left alone.
+        if (
+            n.type == "."
+            and isinstance(n.name, c_ast.Constant)
+            and n.name.value[:1].isdigit()
+        ):
+            sref = "(" + sref + ")"
         return sref + n.type + self.visit(n.field)
 
     def visit_FuncCall(self, n: c_ast.FuncCall) -> str:
