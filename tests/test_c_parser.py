@@ -3041,6 +3041,14 @@ class TestCParser_fundamentals(TestCParser_base):
         d5 = "int i = 'wb';"
         self.assertEqual(self.get_decl_init(d5), ["Constant", "int", "'wb'"])
 
+    def test_octal_escape_boundaries(self):
+        for literal in (r"'\1234'", r"'\18'"):
+            with self.subTest(literal=literal):
+                self.assertEqual(
+                    self.get_decl_init(f"int i = {literal};"),
+                    ["Constant", "int", literal],
+                )
+
     def test_decl_named_inits(self):
         d1 = "int a = {.k = 16};"
         self.assertEqual(

@@ -642,13 +642,13 @@ _unsupported_cxx_style_comment = r"\/\/"
 # validate Unicode code points. Each complete escape must match as one character
 # in _cconst_char, which is used for both single and multicharacter constants.
 # Matching is deliberately permissive: simple escapes accept extra letters and
-# punctuation, and numeric escapes accept decimal digits, not just octal digits.
+# punctuation, and we still accept numeric escapes starting with 8 or 9.
 #
 # _cconst_char is also repeated in the error patterns. If an escape can match in
 # several ways, long malformed constants can cause exponential backtracking
-# (https://github.com/eliben/pycparser/issues/61). The lookaheads prevent this:
-# - Decimal and hexadecimal escapes consume the whole run of digits. For
-#   example, \123 cannot be split into \1 followed by the characters 2 and 3.
+# (https://github.com/eliben/pycparser/issues/61). To prevent this, each
+# escape has a single possible length:
+# - Numeric escapes cannot backtrack to a shorter match.
 # - A simple \x escape is allowed only when no hexadecimal digit follows it.
 # - A complete Unicode escape cannot fall back to a simple \u or \U escape.
 # _bad_escape also excludes all decimal digits to agree with this permissiveness.
@@ -663,21 +663,14 @@ _unicode_escape = r"(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})"
 _simple_escape = (
     rf"(?!{_unicode_escape})" r"""([a-wyzA-Z._~!=&\^\-\\?'"]|x(?![0-9a-fA-F]))"""
 )
-_decimal_escape = r"""(\d+)(?!\d)"""
 _hex_escape = r"""(x[0-9a-fA-F]+)(?![0-9a-fA-F])"""
 _bad_escape = r"""([\\][^a-zA-Z._~^!=&\^\-\\?'"x0-9])"""
 
-_escape_sequence = (
-    r"""(\\("""
-    + _simple_escape
-    + "|"
-    + _decimal_escape
-    + "|"
-    + _hex_escape
-    + "|"
-    + _unicode_escape
-    + "))"
-)
+
+def _cconst_char_pattern(numeric_escape: str) -> str:
+    escapes = f"{_simple_escape}|{numeric_escape}|{_hex_escape}|{_unicode_escape}"
+    return rf"([^'\\\n]|\\({escapes}))"
+
 
 # Strings do not need to count the characters represented by escapes. Match
 # just the backslash and a permitted following character; _string_char consumes
@@ -686,14 +679,28 @@ _escape_sequence = (
 # Windows paths in #line filenames, which are matched with _string_literal.
 _escape_sequence_start_in_string = r"""(\\[0-9a-zA-Z._~!=&\^\-\\?'"])"""
 
-_cconst_char = r"""([^'\\\n]|""" + _escape_sequence + ")"
+# A trailing + makes a regex quantifier possessive ({1,3}+, *+, ++). It
+# matches as many repetitions as allowed and never gives any back if the
+# rest of the pattern fails.
+#
+# Octal escapes consume up to three octal digits (C11 6.4.4.4). With plain
+# {1,3}, the multicharacter rule could backtrack and split '\123' into \12
+# and 3 to satisfy its two-character minimum. With {1,3}+, '\123' is one
+# character and '\1234' is two (\123 followed by 4).
+_cconst_char = _cconst_char_pattern(r"[0-7]{1,3}+|[89]\d*+")
 _char_const = "'" + _cconst_char + "'"
-_wchar_const = "L" + _char_const
-_u8char_const = "u8" + _char_const
-_u16char_const = "u" + _char_const
-_u32char_const = "U" + _char_const
+# Prefixed constants have their own token types regardless of character
+# count. Keep accepting e.g. L'\1234' (C11 6.4.4.4 example 4).
+_prefixed_char_const = "'" + _cconst_char_pattern(r"\d++") + "'"
+_wchar_const = "L" + _prefixed_char_const
+_u8char_const = "u8" + _prefixed_char_const
+_u16char_const = "u" + _prefixed_char_const
+_u32char_const = "U" + _prefixed_char_const
 _multicharacter_constant = "'" + _cconst_char + "{2,4}'"
-_unmatched_quote = "('" + _cconst_char + "*\\n)|('" + _cconst_char + "*$)"
+# _cconst_char cannot consume a newline, so giving back a character can never
+# help match \n or the end of input. Using *+ avoids saving backtracking
+# state for every character in a long unterminated constant.
+_unmatched_quote = "('" + _cconst_char + "*+\\n)|('" + _cconst_char + "*+$)"
 _bad_char_const = (
     r"""('""" + _cconst_char + """[^'\n]+')|('')|('""" + _bad_escape + r"""[^'\n]*')"""
 )
