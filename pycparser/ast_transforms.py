@@ -72,6 +72,18 @@ def fix_switch_cases(switch_node: c_ast.Switch) -> c_ast.Switch:
         attributed.stmt = switch_node.stmt
         switch_node.stmt = attributed
         return switch_node
+    # Pragmas written before the body leave it inside the Compound that holds
+    # them, so the block with the cases is one level down.
+    index = _pragma_wrapped(
+        switch_node.stmt, (c_ast.Compound, c_ast.AttributedStatement)
+    )
+    if index is not None:
+        wrapper: Any = switch_node.stmt
+        switch_node.stmt = wrapper.block_items[index]
+        fix_switch_cases(switch_node)
+        wrapper.block_items[index] = switch_node.stmt
+        switch_node.stmt = wrapper
+        return switch_node
     if not isinstance(switch_node.stmt, c_ast.Compound):
         return switch_node
 
@@ -106,16 +118,40 @@ def fix_switch_cases(switch_node: c_ast.Switch) -> c_ast.Switch:
     return switch_node
 
 
+def _pragma_wrapped(node: c_ast.Node, types: tuple[type, ...]) -> int | None:
+    """Index of the statement in the Compound the parser adds for pragmas.
+
+    A pragma written before a statement is kept in a Compound together with
+    that statement. Returns the statement's index when it has one of *types*,
+    and None for any other node, including a block written in the source.
+    """
+    if not isinstance(node, c_ast.Compound):
+        return None
+    items = node.block_items or []
+    if len(items) < 2 or not all(isinstance(item, c_ast.Pragma) for item in items[:-1]):
+        return None
+    return len(items) - 1 if isinstance(items[-1], types) else None
+
+
 def _extract_nested_case(
     case_node: c_ast.Case | c_ast.Default, stmts_list: list[c_ast.Node]
 ) -> None:
     """Recursively extract consecutive Case statements that are made nested
     by the parser and add them to the stmts_list.
     """
-    if isinstance(case_node.stmts[0], (c_ast.Case, c_ast.Default)):
-        nested = case_node.stmts.pop()
-        stmts_list.append(nested)
-        _extract_nested_case(cast(Any, nested), stmts_list)
+    nested: Any = case_node.stmts[0]
+    # A pragma between two case statements wraps the second one; keep the
+    # directives under this case and promote the case they precede.
+    index = _pragma_wrapped(nested, (c_ast.Case, c_ast.Default))
+    if index is not None:
+        case_node.stmts[:] = nested.block_items[:index]
+        nested = nested.block_items[index]
+    elif isinstance(nested, (c_ast.Case, c_ast.Default)):
+        case_node.stmts.pop()
+    else:
+        return
+    stmts_list.append(nested)
+    _extract_nested_case(nested, stmts_list)
 
 
 def fix_atomic_specifiers(

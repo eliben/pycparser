@@ -6328,6 +6328,53 @@ class TestCParser_whole_code(TestCParser_base):
 
         self.assertEqual(switch.stmt.block_items, [])
 
+    def test_switch_statement_with_pragmas(self):
+        # A pragma before the body, or between two case statements, does not
+        # change which statements each case holds.
+        s1 = r"""
+        int foo(void) {
+            switch (myvar)
+            #pragma p
+            {
+                case 10:
+                    k = 10;
+                    p = k + 1;
+                case 20:
+                    return 20;
+            }
+        }
+        """
+        switch = self.parse(s1).ext[0].body.block_items[0]
+        pragma, body = switch.stmt.block_items
+        self.assertIsInstance(pragma, Pragma)
+
+        block = body.block_items
+        self.assertEqual(len(block), 2)
+        self.assertIsInstance(block[0], Case)
+        self.assertEqual(len(block[0].stmts), 2)
+        self.assertIsInstance(block[1], Case)
+        self.assertEqual(len(block[1].stmts), 1)
+
+        s2 = r"""
+        int foo(void) {
+            switch (myvar) {
+                case 10:
+                #pragma p
+                case 20:
+                    return 20;
+            }
+        }
+        """
+        switch = self.parse(s2).ext[0].body.block_items[0]
+
+        block = switch.stmt.block_items
+        self.assertEqual(len(block), 2)
+        self.assertIsInstance(block[0], Case)
+        self.assertEqual(len(block[0].stmts), 1)
+        self.assertIsInstance(block[0].stmts[0], Pragma)
+        self.assertIsInstance(block[1], Case)
+        self.assertEqual(len(block[1].stmts), 1)
+
     def test_for_statement(self):
         s2 = r"""
         void x(void)
