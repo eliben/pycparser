@@ -1,11 +1,25 @@
 import os
 import sys
 import tempfile
+import tomllib
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, "..")
-from pycparser import CParser, c_ast, parse_file
+from pycparser import CParser, __version__, c_ast, parse_file
 from tests.test_util import cpp_args, cpp_path, cpp_supported
+
+
+class TestVersion(unittest.TestCase):
+    def test_version_matches_pyproject(self):
+        # Catch a version bump that updates only one file. During development
+        # on main, __version__ and pyproject.toml can both stay at the last
+        # release version. Bump them together before tagging a new release.
+        # When the GitHub release is published, release.yml checks the tag
+        # against pyproject.toml and runs this test on installations from
+        # both the wheel and the source archive.
+        with (Path(__file__).parents[1] / "pyproject.toml").open("rb") as f:
+            self.assertEqual(__version__, tomllib.load(f)["project"]["version"])
 
 
 # Test successful parsing

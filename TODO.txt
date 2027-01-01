@@ -6,32 +6,30 @@ pyproject.toml, pycparser/__init__.py
 Note: don't use versions like 3.01 -- this gets interpreted by PyPI as 3.1
 and confusion ensues.
 
-Building
---------
+Releasing
+---------
 
 If the AST was modified `_c_ast.cfg`, make sure that `make regen-ast` was run
 and `c_ast.py` is up to date.
 
-Run:
+Commit the version changes and push to main. Wait for CI to pass.
 
-    uv build
+For a dry run, go to Actions -> Release -> Run workflow. This builds the
+source distribution and wheel and runs the tests against each installed
+package. You can download the distributions artifact to inspect the file
+permissions in the tarball.
 
-Copy the newly created tarball and untar it; check that the permissions of
-Python files in the pycparser/ directory are OK.
+Tag the release commit as release_v<version> and push the tag. For example,
+for version 3.13:
 
-Now create a new virtualenv and in it install the tarball with
-`pip install <tarballname>`.
+    git tag release_v3.13
+    git push origin release_v3.13
 
-See that pycparser is importable in the Python interpreter of this virtualenv;
-run pycparser tests from this virtualenv.
+Create a GitHub release for that tag and describe the changes since the
+previous release. Clicking "Publish release" starts .github/workflows/release.yml.
+The workflow builds and tests the distributions, then uploads them to PyPI
+with attestations using Trusted Publishing. Tag pushes, manual workflow runs
+and GitHub pre-releases do not publish to PyPI.
 
-To upload to PyPI:
-
-  $ uv publish dist/*
-
-(setting UV_PUBLISH_TOKEN)
-
-Check that `pip` can install and load pycparser from PyPI in this new version.
-
-Tag in git. When pushing to GitHub, git push --tags
-Create new GitHub release to capture changes from the previous one
+Check that PyPI shows provenance for both files and that the new version
+installs and imports in a fresh virtualenv.
