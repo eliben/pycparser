@@ -6070,6 +6070,13 @@ class TestCParser_whole_code(TestCParser_base):
         cv.visit(parsed)
         self.assertEqual(cv.n, num)
 
+    def test_alignment_visitors(self):
+        decl = self.parse("_Alignas(N) _Alignas(int) int x = M;").ext[0]
+        self.assert_num_ID_refs(decl, "N", 1)
+        self.assert_num_ID_refs(decl, "M", 1)
+        self.assert_num_klass_nodes(decl, Typename, 1)
+        self.assertEqual(list(decl), [decl.type, decl.init, *decl.align])
+
     def test_generic_selection_visitors(self):
         ast = self.parse("int v = _Generic(0, int[1]: 2, default: 3);")
         self.assert_all_Constants(ast, ["0", "1", "2", "3"])
