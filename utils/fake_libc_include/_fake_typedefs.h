@@ -164,8 +164,10 @@ typedef int double_t;
 typedef int wctype_t;
 typedef int wctrans_t;
 
-/* C99 stdbool.h bool type. _Bool is built-in in C99 */
+/* bool is a keyword in C23. */
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ <= 201710L
 typedef _Bool bool;
+#endif
 
 /* GNU Extension for 64-bit targets */
 #ifdef __SIZEOF_INT128__
