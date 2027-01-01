@@ -597,13 +597,21 @@ class CParser:
         return self._peek_type() in {"ID", "TYPEID"} and self._peek_type(2) == "COLON"
 
     def _starts_statement(self) -> bool:
-        if self._peek_type() == "ATTRIBUTE_BEGIN":
+        tok_type = self._peek_type()
+        if tok_type in {"PPPRAGMA", "_PRAGMA"}:
+            # Pragmas before a declaration or closing brace belong to the
+            # enclosing block, just like the declaration itself.
+            mark = self._mark()
+            self._parse_pppragma_directive_list()
+            starts = self._starts_statement()
+            self._reset(mark)
+            return starts
+        if tok_type == "ATTRIBUTE_BEGIN":
             mark = self._mark()
             self._parse_attribute_specifier_sequence()
             starts = not self._starts_declaration() or self._starts_label()
             self._reset(mark)
             return starts
-        tok_type = self._peek_type()
         if tok_type is None:
             return False
         if tok_type in _STARTS_STATEMENT:
@@ -2753,8 +2761,6 @@ _STARTS_STATEMENT = {
     "RETURN",
     "CASE",
     "DEFAULT",
-    "PPPRAGMA",
-    "_PRAGMA",
     "SEMI",
 }
 
