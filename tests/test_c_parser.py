@@ -307,6 +307,31 @@ class TestCParser_fundamentals(TestCParser_base):
         self.assert_coord(self.parse(t7).ext[0], 2, 31)
         self.assert_coord(self.parse(t7).ext[0].type, 2, 31)
 
+    def test_coords_designated_initializers(self):
+        text = (
+            "struct S { int a[2]; } s = {\n"
+            "  .a = {\n"
+            '#line 7 "values.h"\n'
+            "    [1] = 42\n"
+            "  }\n"
+            "};"
+        )
+        init = self.parse(text, filename="test.c").ext[0].init
+        field = init.exprs[0]
+        self.assert_coord(init, 2, 3, "test.c")
+        self.assert_coord(field, 2, 3, "test.c")
+        self.assert_coord(field.name[0], 2, 4, "test.c")
+        self.assert_coord(field.expr, 7, 5, "values.h")
+        self.assert_coord(field.expr.exprs[0], 7, 5, "values.h")
+
+    def test_coords_unnamed_bitfield(self):
+        text = 'struct S { int x:1, :\n#line 7 "width.h"\n  3; };'
+        named, unnamed = self.parse(text, filename="test.c").ext[0].type.decls
+        self.assert_coord(named, 1, 16, "test.c")
+        self.assert_coord(unnamed, 1, 21, "test.c")
+        self.assert_coord(unnamed.type, 1, 21, "test.c")
+        self.assert_coord(unnamed.bitsize, 7, 3, "width.h")
+
     def test_coords_included_initializers(self):
         for value in ("1", '"value"', 'L"value"', 'u8"value"', 'u"value"', 'U"value"'):
             with self.subTest(value=value):
