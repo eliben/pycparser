@@ -394,7 +394,7 @@ class CLexer:
 
         def skip_ws() -> None:
             nonlocal pos
-            while pos < line_len and line[pos] in " \t\r":
+            while pos < line_len and line[pos] in " \t\r\f\v":
                 pos += 1
 
         skip_ws()
@@ -480,7 +480,7 @@ class CLexer:
         n = len(text)
         pos = self._pos
 
-        while pos < n and text[pos] in " \t":
+        while pos < n and text[pos] in " \t\f\v":
             pos += 1
         if pos >= n:
             self._pos = pos
@@ -495,7 +495,7 @@ class CLexer:
         pos += len("pragma")
         toks = [self._make_token("PPPRAGMA", "pragma", pragma_pos)]
 
-        while pos < n and text[pos] in " \t":
+        while pos < n and text[pos] in " \t\f\v":
             pos += 1
 
         start = pos
@@ -900,5 +900,5 @@ for _entry in _fixed_tokens:
 for _bucket in _fixed_tokens_by_first.values():
     _bucket.sort(key=lambda item: len(item.literal), reverse=True)
 
-_line_pattern: re.Pattern[str] = re.compile(r"([ \t]*line\W)|([ \t]*\d+)")
-_pragma_pattern: re.Pattern[str] = re.compile(r"[ \t]*pragma\W")
+_line_pattern: re.Pattern[str] = re.compile(r"([ \t\f\v]*line\W)|([ \t\f\v]*\d+)")
+_pragma_pattern: re.Pattern[str] = re.compile(r"[ \t\f\v]*pragma\W")

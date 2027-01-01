@@ -154,6 +154,21 @@ class TestCParser_fundamentals(TestCParser_base):
         self.assert_coord(tree.ext[1], 2, 5)
         self.assertEqual(self.parse(" \t\f\v").ext, [])
 
+    def test_form_feed_and_vertical_tab_in_directives(self):
+        tree = self.parse(
+            '#\fpragma once\n#\vline 9 "directives.h"\n#pragma\fpack(1)\nint x;',
+            filename="main.c",
+        )
+        pragma, packed, x = tree.ext
+        self.assertIsInstance(pragma, Pragma)
+        self.assertEqual(pragma.string, "once")
+        self.assertIsInstance(packed, Pragma)
+        self.assertEqual(packed.string, "pack(1)")
+        self.assertEqual(x.name, "x")
+        self.assert_coord(pragma, 1, 10, "main.c")
+        self.assert_coord(packed, 9, 9, "directives.h")
+        self.assert_coord(x, 10, 5, "directives.h")
+
     def test_crlf_line_endings(self):
         tree = self.parse(
             'int a;\r\n#line 7 "included.h"\r\n#pragma once\r\nint b;\r\n  int c;\r\n',
