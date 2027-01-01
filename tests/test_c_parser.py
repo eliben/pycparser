@@ -168,6 +168,18 @@ class TestCParser_fundamentals(TestCParser_base):
         self.assert_coord(b, 8, 5, "included.h")
         self.assert_coord(c, 9, 7, "included.h")
 
+    def test_discard_consumed_tokens(self):
+        class LookaheadParser(c_parser.CParser):
+            def _parse_external_declaration(self):
+                # Look past the empty declaration into the following one.
+                self._peek(2)
+                return super()._parse_external_declaration()
+
+        parser = LookaheadParser()
+        tree = parser.parse("; typedef int T; T x;")
+        self.assertEqual([node.name for node in tree.ext], ["T", "x"])
+        self.assertEqual(parser._tokens._buffer, [None])
+
     def test_empty_toplevel_decl(self):
         code = "int foo;;"
         t = self.parse(code)
