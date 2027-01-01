@@ -8,7 +8,7 @@
 # License: BSD
 # -----------------------------------------------------------------
 __all__ = ["c_ast", "c_lexer", "c_parser"]
-__version__ = "3.12"
+__version__ = "3.13"
 
 from subprocess import check_output
 
