@@ -66,7 +66,10 @@ class TestParsing(unittest.TestCase):
             self._find_file("year.c"),
             use_cpp=True,
             cpp_path=cpp_path(),
-            cpp_args=cpp_args(f"-I{fake_libc}"),
+            # CParser treats bool as a keyword only with dialect="c23".
+            # Request C11 so the fake headers provide the typedef needed
+            # by the default parser even when cpp defaults to C23.
+            cpp_args=cpp_args(["-std=c11", f"-I{fake_libc}"]),
         )
 
         self.assertIsInstance(ast2, c_ast.FileAST)
