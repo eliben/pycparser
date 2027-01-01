@@ -84,6 +84,7 @@ typedef int cookie_io_functions_t;
 typedef int div_t;
 typedef int ldiv_t;
 typedef int lldiv_t;
+typedef int imaxdiv_t;
 typedef int sigset_t;
 typedef int __sigset_t;
 typedef int _sig_func_ptr;
@@ -150,6 +151,18 @@ typedef int uintptr_t;
 /* C99 greatest-width integer types */
 typedef int intmax_t;
 typedef int uintmax_t;
+
+/* C99 fenv.h types */
+typedef int fenv_t;
+typedef int fexcept_t;
+
+/* C99 math.h types */
+typedef int float_t;
+typedef int double_t;
+
+/* C99 wctype.h types */
+typedef int wctype_t;
+typedef int wctrans_t;
 
 /* C99 stdbool.h bool type. _Bool is built-in in C99 */
 typedef _Bool bool;
